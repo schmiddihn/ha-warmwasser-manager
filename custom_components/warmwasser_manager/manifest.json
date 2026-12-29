@@ -1,6 +1,10 @@
 {
   "domain": "warmwasser_manager",
   "name": "Warmwasser-Manager",
+  "categories": [
+    "climate.water_heaters",
+    "energy.solar_batteries"
+  ],
   "codeowners": [
     "@schmiddihn"
   ],
@@ -15,5 +19,5 @@
   "issue_tracker": "https://github.com/schmiddihn/ha-warmwasser-manager/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.4.0"
+  "version": "1.4.1"
 }

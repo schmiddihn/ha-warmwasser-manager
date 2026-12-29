@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.4.1
+- Kategorien für den Marketplace, Anleitung auf den Marketplace umgestellt
+- Mit Home Assistant 2026.12 geprüft
+
 ## 1.4.0
 - Dashboard-Karte, wird automatisch geladen
 - Einstellbarer Mindest-Ladestand des PV-Speichers für den Boost (Standard 40 %)

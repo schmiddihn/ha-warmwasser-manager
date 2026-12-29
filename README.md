@@ -6,7 +6,13 @@ Kein offizielles Produkt von Bosch, Buderus oder EMS-ESP. Nutzung auf eigene Ver
 
 ## Installation
 
-**Über HACS:** HACS → Drei-Punkte-Menü → „Benutzerdefinierte Repositories“ → `https://github.com/schmiddihn/ha-warmwasser-manager`, Typ „Integration“. Danach herunterladen und mit Schritt 2 weitermachen.
+**Über den Marketplace (Home Assistant ab 2026.11):**
+
+[![Im Marketplace öffnen](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=schmiddihn&repository=ha-warmwasser-manager&category=integration)
+
+Oder: Einstellungen → Marketplace → „Über Link hinzufügen“ → `https://github.com/schmiddihn/ha-warmwasser-manager`. Beim ersten Mal muss der Marketplace mit GitHub verbunden werden. Danach installieren und mit Schritt 2 weitermachen.
+
+**In älteren Versionen über HACS:** Drei-Punkte-Menü → „Benutzerdefinierte Repositories“ → dieselbe Adresse, Typ „Integration“.
 
 **Von Hand:**
 
