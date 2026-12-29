@@ -15,6 +15,7 @@ from typing import Any, Self
 
 from .const import (
     CONF_BATTERY_DRAIN,
+    CONF_BOOST_MIN_SOC,
     CONF_BOOST_ON_POOR_DAY,
     CONF_CIRCULATION_RUNTIME,
     CONF_CIRCULATION_TEMP,
@@ -118,6 +119,7 @@ class Settings:
     surplus_threshold: float
     pv_power_threshold: float
     soc_threshold: float
+    boost_min_soc: float
     battery_drain: bool
     boost_on_poor_day: bool
     min_runtime: timedelta
@@ -153,6 +155,7 @@ class Settings:
             surplus_threshold=float(opt[CONF_SURPLUS_THRESHOLD]),
             pv_power_threshold=float(opt[CONF_PV_POWER_THRESHOLD]),
             soc_threshold=float(opt[CONF_SOC_THRESHOLD]),
+            boost_min_soc=float(opt[CONF_BOOST_MIN_SOC]),
             battery_drain=bool(opt[CONF_BATTERY_DRAIN]),
             boost_on_poor_day=bool(opt[CONF_BOOST_ON_POOR_DAY]),
             min_runtime=timedelta(minutes=float(opt[CONF_MIN_RUNTIME])),
@@ -225,24 +228,52 @@ class Decision:
     target: float | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class Check:
+    """Eine Bedingung mit Messwert und Schwelle."""
+
+    name: str
+    value: float | None
+    threshold: float
+    unit: str
+
+    @property
+    def ok(self) -> bool:
+        """Schwelle erreicht? Ein fehlender Messwert gilt als nicht erfüllt."""
+        return self.value is not None and self.value >= self.threshold
+
+
+def surplus_checks(m: Measurements, s: Settings) -> list[Check]:
+    """Bedingungen für „aktuell genügend PV-Überschuss“."""
+    return [
+        Check("PV-Überschuss", m.surplus, s.surplus_threshold, "W"),
+        Check("PV-Erzeugung", m.pv_power, s.pv_power_threshold, "W"),
+    ]
+
+
+def boost_checks(m: Measurements, s: Settings) -> list[Check]:
+    """Bedingungen für den Boost."""
+    checks = surplus_checks(m, s)
+    checks.append(
+        Check("Nächste Stunde", m.forecast_next_hour, s.next_hour_threshold, "kWh")
+    )
+    if s.boost_min_soc > 0:
+        checks.append(Check("PV-Speicher", m.battery_soc, s.boost_min_soc, "%"))
+    if not s.boost_on_poor_day:
+        checks.append(
+            Check("Tagesprognose", m.forecast_today, s.forecast_threshold, "kWh")
+        )
+    return checks
+
+
 def surplus_ok(m: Measurements, s: Settings) -> bool:
     """Aktuell genügend PV-Überschuss und PV-Erzeugung?"""
-    return (
-        m.surplus is not None
-        and m.pv_power is not None
-        and m.surplus >= s.surplus_threshold
-        and m.pv_power >= s.pv_power_threshold
-    )
+    return all(check.ok for check in surplus_checks(m, s))
 
 
 def boost_ok(m: Measurements, s: Settings) -> bool:
-    """Überschuss vorhanden und nächste Stunde ertragreich?"""
-    return (
-        surplus_ok(m, s)
-        and m.forecast_next_hour is not None
-        and m.forecast_next_hour >= s.next_hour_threshold
-        and (s.boost_on_poor_day or _good_forecast(m, s))
-    )
+    """Alle Bedingungen für den Boost erfüllt?"""
+    return all(check.ok for check in boost_checks(m, s))
 
 
 def earliest_start(m: Measurements, s: Settings) -> time:

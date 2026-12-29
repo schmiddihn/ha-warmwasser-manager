@@ -56,7 +56,7 @@ Ohne Ladeschalter funktioniert die Steuerung auch, dann nur über die Solltemper
 
 | Bedingung | Ziel |
 |---|---|
-| Ab Startzeit, Überschuss und nächste Stunde über den Schwellen (Boost) | 65 °C |
+| Ab Startzeit, Überschuss, nächste Stunde und PV-Speicher (ab 40 %) über den Schwellen (Boost) | 65 °C |
 | Unter 43 °C, Tagesprognose unter 15 kWh | 55 °C, sofort |
 | Unter 43 °C ab 12:00 | 65 °C bzw. 55 °C je nach Prognose, ab 18:00 immer 55 °C |
 | Unter 43 °C, gute Prognose, ab Startzeit und Überschuss vorhanden | 65 °C |
@@ -76,6 +76,18 @@ Eine laufende Bereitung endet am Ziel, nach der maximalen Laufzeit oder wenn die
 ## Vorheizen vor dem Sperrtag
 
 Wurde am Tag vor einem Sperrtag bis 22:00 noch nicht geheizt und liegt der Speicher unter 50 °C, heizt der Manager auf 55 °C. Das gilt im Winter und im Sommer. Die Desinfektion startet so nicht mit kaltem Speicher. Die Bereitung darf nach Mitternacht zu Ende laufen.
+
+## Dashboard-Karte
+
+Die Karte wird mit der Integration geladen, eine Ressource muss nicht eingetragen werden. Nach Installation oder Update die Seite im Browser einmal neu laden. Dann: Dashboard bearbeiten → Karte hinzufügen → „Warmwasser-Manager“. Oder als YAML:
+
+```yaml
+type: custom:warmwasser-manager-card
+entity: sensor.warmwasser_manager_status
+title: Warmwasser        # optional
+show_conditions: true    # Boost-Bedingungen (nur im Sommerbetrieb)
+show_values: true        # PV-Werte, wenn die Boost-Bedingungen nicht angezeigt werden
+```
 
 ## Zirkulation
 
@@ -113,4 +125,4 @@ logger:
 | `config_flow.py`, `options_flow.py` | Einrichtung und Parameter |
 | `sensor.py` | Status, aktives Ziel, letzter Start |
 
-Automatische Tests: `pip install pytest-homeassistant-custom-component`, dann `pytest`.
+Automatische Tests: `pip install pytest-homeassistant-custom-component home-assistant-frontend`, dann `pytest`.

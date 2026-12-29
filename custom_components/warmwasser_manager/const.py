@@ -45,6 +45,7 @@ CONF_NEXT_HOUR_THRESHOLD: Final = "next_hour_threshold"
 CONF_SURPLUS_THRESHOLD: Final = "surplus_threshold"
 CONF_PV_POWER_THRESHOLD: Final = "pv_power_threshold"
 CONF_SOC_THRESHOLD: Final = "soc_threshold"
+CONF_BOOST_MIN_SOC: Final = "boost_min_soc"
 CONF_BATTERY_DRAIN: Final = "battery_drain"
 CONF_BOOST_ON_POOR_DAY: Final = "boost_on_poor_day"
 
@@ -85,6 +86,7 @@ DEFAULT_OPTIONS: Final[dict[str, Any]] = {
     CONF_SURPLUS_THRESHOLD: 1500.0,
     CONF_PV_POWER_THRESHOLD: 2000.0,
     CONF_SOC_THRESHOLD: 50.0,
+    CONF_BOOST_MIN_SOC: 40.0,
     CONF_BATTERY_DRAIN: True,
     CONF_BOOST_ON_POOR_DAY: True,
     # Taktschutz (Minuten)

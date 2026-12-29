@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
+from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
 from .actuator import DhwActuator
+from .const import DOMAIN
 from .coordinator import (
     PersistentState,
     WarmwasserConfigEntry,
@@ -19,6 +26,23 @@ from .coordinator import (
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.SENSOR]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+CARD_FILE = "warmwasser-manager-card.js"
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Lovelace-Karte bereitstellen und in der Oberfläche laden."""
+    url = f"/{DOMAIN}/{CARD_FILE}"
+    path = Path(__file__).parent / "frontend" / CARD_FILE
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(url, str(path), True)]
+    )
+    # Die Version in der Adresse umgeht nach Updates den Browser-Cache.
+    integration = await async_get_integration(hass, DOMAIN)
+    add_extra_js_url(hass, f"{url}?v={integration.version}")
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: WarmwasserConfigEntry) -> bool:

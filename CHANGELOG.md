@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.4.0
+- Dashboard-Karte, wird automatisch geladen
+- Einstellbarer Mindest-Ladestand des PV-Speichers für den Boost (Standard 40 %)
+
 ## 1.3.0
 - PV-Überschuss wird aus Erzeugung und Hausverbrauch berechnet; Einspeisung bleibt als Alternative
 

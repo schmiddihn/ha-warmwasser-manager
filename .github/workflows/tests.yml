@@ -19,7 +19,7 @@ jobs:
       # Version auf die von Home Assistant verwendete festlegen
       - run: |
           constraints=$(python -c "import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).parent / 'package_constraints.txt')")
-          pip install "$(grep '^habluetooth==' "$constraints")"
+          pip install $(grep -E '^(habluetooth|home-assistant-frontend)==' "$constraints")
       - run: pytest
 
   hassfest:

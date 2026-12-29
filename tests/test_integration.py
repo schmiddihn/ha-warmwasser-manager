@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 from homeassistant.config_entries import (
     SOURCE_USER,
     ConfigEntryDisabler,
@@ -112,6 +113,7 @@ def status(hass):
 
 
 def sunny(hass):
+    hass.states.async_set("sensor.batterie_soc", "45", {"unit_of_measurement": "%"})
     hass.states.async_set("sensor.netz", "-2.5", {"unit_of_measurement": "kW"})
     hass.states.async_set("sensor.pv_leistung", "4000", {"unit_of_measurement": "W"})
     hass.states.async_set(
@@ -606,3 +608,31 @@ async def test_config_flow_needs_one_surplus_source(hass) -> None:
         result["flow_id"], {**data, "consumption_entity": "sensor.verbrauch"}
     )
     assert result["step_id"] == "forecast"
+
+
+# --- Karte ---------------------------------------------------------------------
+
+
+async def test_card_is_served(hass, pump, hass_client_no_auth) -> None:
+    await setup(hass)
+    urls = hass.data[DATA_EXTRA_MODULE_URL].urls
+    url = next(u for u in urls if "warmwasser-manager-card.js?v=" in u)
+    client = await hass_client_no_auth()
+    response = await client.get(url)
+    assert response.status == 200
+    assert "warmwasser-manager-card" in await response.text()
+
+
+async def test_card_attributes(hass, freezer, pump) -> None:
+    await setup(hass)
+    sunny(hass)
+    await advance(hass, freezer)
+    attrs = hass.states.get(STATUS).attributes
+    checks = {c["name"]: c["erfuellt"] for c in attrs["boost_bedingungen"]}
+    assert checks == {
+        "PV-Überschuss": True,
+        "PV-Erzeugung": True,
+        "Nächste Stunde": True,
+        "PV-Speicher": True,
+    }
+    assert (attrs["minimum"], attrs["boost_ziel"]) == (43, 65)

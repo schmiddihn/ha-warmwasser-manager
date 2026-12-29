@@ -118,12 +118,14 @@
               "pv_power_threshold": "Mindest-PV-Erzeugung",
               "soc_threshold": "Schwelle PV-Speicher (SoC)",
               "battery_drain": "PV-Speicher freiziehen",
-              "boost_on_poor_day": "Boost auch bei schwacher Tagesprognose"
+              "boost_on_poor_day": "Boost auch bei schwacher Tagesprognose",
+              "boost_min_soc": "Mindest-Ladestand für den Boost"
             },
             "data_description": {
               "pv_power_threshold": "Zusätzlich zum Überschuss nötig.",
               "battery_drain": "Bei guter Prognose ab der vorgezogenen Startzeit auch ohne Überschuss starten, höchstens einmal täglich.",
-              "boost_on_poor_day": "Aus: an schwachen Tagen nie über das niedrige Sommerziel."
+              "boost_on_poor_day": "Aus: an schwachen Tagen nie über das niedrige Sommerziel.",
+              "boost_min_soc": "Der Boost startet erst, wenn der PV-Speicher so voll ist. Notwendiges Heizen (unter Minimum, Fallback, Vorheizen) ist nicht betroffen. 0 = aus."
             }
           },
           "protection": {

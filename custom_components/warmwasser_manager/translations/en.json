@@ -118,12 +118,14 @@
               "pv_power_threshold": "Minimum PV production",
               "soc_threshold": "Battery SoC threshold",
               "battery_drain": "Drain battery ahead of PV production",
-              "boost_on_poor_day": "Allow boost on poor-forecast days"
+              "boost_on_poor_day": "Allow boost on poor-forecast days",
+              "boost_min_soc": "Minimum battery level for boost"
             },
             "data_description": {
               "pv_power_threshold": "Required in addition to the surplus.",
               "battery_drain": "With a good forecast, start at the early time even without surplus, at most once a day.",
-              "boost_on_poor_day": "Off: never exceed the low summer target on poor days."
+              "boost_on_poor_day": "Off: never exceed the low summer target on poor days.",
+              "boost_min_soc": "The boost only starts once the battery is this full. Necessary heating (below minimum, fallback, preheat) is not affected. 0 = off."
             }
           },
           "protection": {

@@ -38,18 +38,32 @@ def _status_attributes(data: CoordinatorData) -> dict[str, Any]:
         "code": data.reason,
         "betriebsmodus": m.mode,
         "bereitung_aktiv": data.session is not None,
+        "aktives_ziel": data.session.target if data.session else None,
+        "letzter_start": data.last_start,
         "heute_aufbereitet": data.prepared_today,
         "letztes_ende": data.last_end,
         "letzter_endgrund": data.last_end_reason,
         "zirkulation_bis": data.circulation_until,
         "testbetrieb": data.dry_run,
         "letzter_fehler": data.error,
+        "minimum": data.min_temp,
+        "boost_ziel": data.boost_target,
         "ww_temperatur": m.temperature,
         "pv_ueberschuss_w": m.surplus,
         "pv_erzeugung_w": m.pv_power,
         "pv_speicher_soc": m.battery_soc,
         "prognose_heute_kwh": m.forecast_today,
         "prognose_naechste_stunde_kwh": m.forecast_next_hour,
+        "boost_bedingungen": [
+            {
+                "name": check.name,
+                "wert": check.value,
+                "schwelle": check.threshold,
+                "einheit": check.unit,
+                "erfuellt": check.ok,
+            }
+            for check in data.boost_checks
+        ],
     }
 
 
@@ -102,6 +116,9 @@ class WarmwasserSensor(CoordinatorEntity[WarmwasserCoordinator], SensorEntity):
             "pv_speicher_soc",
             "prognose_heute_kwh",
             "prognose_naechste_stunde_kwh",
+            "boost_bedingungen",
+            "boost_ziel",
+            "minimum",
         }
     )
     entity_description: WarmwasserSensorDescription

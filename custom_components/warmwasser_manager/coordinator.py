@@ -41,6 +41,7 @@ from .const import (
 )
 from .logic import (
     Action,
+    Check,
     Circulation,
     Decision,
     Measurements,
@@ -49,6 +50,7 @@ from .logic import (
     Runtime,
     Session,
     Settings,
+    boost_checks,
     boost_ok,
     decide,
     decide_circulation,
@@ -84,6 +86,9 @@ class CoordinatorData:
     dry_run: bool
     error: str | None
     circulation_until: datetime | None
+    min_temp: float
+    boost_target: float
+    boost_checks: list[Check]
 
 
 @dataclass(slots=True)
@@ -247,6 +252,9 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
             dry_run=self.dry_run,
             error=self._error or self._circulation_error,
             circulation_until=circulation_until,
+            min_temp=settings.min_temp,
+            boost_target=settings.target_high,
+            boost_checks=boost_checks(measurements, settings),
         )
 
     # --- Lesen ---------------------------------------------------------------

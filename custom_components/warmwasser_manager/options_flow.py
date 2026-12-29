@@ -12,6 +12,7 @@ import voluptuous as vol
 
 from .const import (
     CONF_BATTERY_DRAIN,
+    CONF_BOOST_MIN_SOC,
     CONF_BOOST_ON_POOR_DAY,
     CONF_CIRCULATION_RUNTIME,
     CONF_CIRCULATION_TEMP,
@@ -102,6 +103,7 @@ SECTIONS: dict[str, dict[str, selector.Selector[Any]]] = {
         CONF_SURPLUS_THRESHOLD: _number(0, 30000, 50, "W"),
         CONF_PV_POWER_THRESHOLD: _number(0, 30000, 50, "W"),
         CONF_SOC_THRESHOLD: _number(0, 100, 1, "%"),
+        CONF_BOOST_MIN_SOC: _number(0, 100, 1, "%"),
         CONF_BATTERY_DRAIN: _BOOL,
         CONF_BOOST_ON_POOR_DAY: _BOOL,
     },

@@ -5,12 +5,15 @@
     "@schmiddihn"
   ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "frontend",
+    "http"
+  ],
   "documentation": "https://github.com/schmiddihn/ha-warmwasser-manager",
   "integration_type": "service",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/schmiddihn/ha-warmwasser-manager/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.3.0"
+  "version": "1.4.0"
 }

@@ -16,6 +16,7 @@ from custom_components.warmwasser_manager.logic import (
     Settings,
     boost_ok,
     decide,
+    surplus_ok,
 )
 
 TZ = ZoneInfo("Europe/Berlin")
@@ -126,13 +127,19 @@ def test_cold_start_can_respect_start_time() -> None:
 
 
 def test_boost_conditions() -> None:
-    m = replace(SUMMER, surplus=1500, pv_power=2000, forecast_next_hour=2)
+    m = replace(
+        SUMMER, surplus=1500, pv_power=2000, forecast_next_hour=2, battery_soc=40
+    )
     assert boost_ok(m, S)
     for change in (
         {"surplus": 1499}, {"pv_power": 1999}, {"forecast_next_hour": 1.9},
+        {"battery_soc": 39}, {"battery_soc": None},
         {"surplus": None}, {"pv_power": None}, {"forecast_next_hour": None},
     ):  # fmt: skip
         assert not boost_ok(replace(m, **change), S)
+    empty = replace(m, battery_soc=5)
+    assert surplus_ok(empty, S)  # notwendiges Heizen bleibt möglich
+    assert boost_ok(empty, replace(S, boost_min_soc=0))
     poor = replace(m, forecast_today=5)
     assert boost_ok(poor, S)
     assert not boost_ok(poor, replace(S, boost_on_poor_day=False))
