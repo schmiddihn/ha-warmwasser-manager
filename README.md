@@ -1,0 +1,113 @@
+# Warmwasser-Manager für Home Assistant
+
+Steuert die Warmwasserbereitung einer Buderus-Wärmepumpe nach Temperatur, PV-Überschuss, Speicher-Ladezustand und Prognose. Benötigt Home Assistant ab 2025.8.
+
+Kein offizielles Produkt von Bosch, Buderus oder EMS-ESP. Nutzung auf eigene Verantwortung: Die Integration schaltet eine echte Heizungsanlage. Zuerst im Testbetrieb prüfen.
+
+## Installation
+
+**Über HACS:** HACS → Drei-Punkte-Menü → „Benutzerdefinierte Repositories“ → `https://github.com/schmiddihn/ha-warmwasser-manager`, Typ „Integration“. Danach herunterladen und mit Schritt 2 weitermachen.
+
+**Von Hand:**
+
+1. Ordner `custom_components/warmwasser_manager` nach `/config/custom_components/` kopieren.
+2. Home Assistant neu starten.
+3. Einstellungen → Geräte & Dienste → Integration hinzufügen → „Warmwasser-Manager“.
+4. Entitäten in drei Schritten auswählen. „Testbetrieb“ zunächst eingeschaltet lassen.
+
+Parameter ändern: Zahnrad an der Integration. Entitäten ändern: Drei-Punkte-Menü → „Neu konfigurieren“.
+
+## Entitäten
+
+Die EMS-ESP-Namen sind die Standardnamen; sie können bei dir abweichen.
+
+| Feld | Vorschlag |
+|---|---|
+| Warmwasser-Isttemperatur | `sensor.boiler_dhw_curtemp` |
+| Warmwasser-Solltemperatur | `number.boiler_dhw_seltempsingle` (Temperatur der Einmalladung) |
+| Schalter Warmwasser-Ladung | `switch.thermostat_dhw_charge` |
+| Rückmeldung Bereitung aktiv | `binary_sensor.boiler_tapwateractive` |
+| Ladedauer der Wärmepumpe | `number.thermostat_dhw_chargeduration` |
+| Zirkulation Betriebsart | `select.thermostat_dhw_circmode` |
+| Status Heizung | Entität, die du beim Start/Stopp der Heizperiode umschaltest, z. B. `switch.boiler_heatingactivated` oder `select.thermostat_hc1_mode` |
+| PV-Überschuss | Fronius-Netzleistung. Ist Einspeisung negativ, „Vorzeichen umkehren“ einschalten |
+| PV-Erzeugung | aktuelle PV-Leistung des Wechselrichters in W oder kW |
+| Ladezustand | Ladezustand (SoC) des Batteriespeichers in % |
+| Tagesprognose | Solar Forecast ML „Prognose (heute)“, **nicht** „Resttag“ |
+| Nächste Stunde | Solar Forecast ML „Prognose Nächste Stunde“ |
+
+`binary_sensor.boiler_heatingactive` eignet sich nicht als Heizungsstatus: Er folgt dem Verdichter und würde ständig zwischen Winter und Sommer wechseln.
+
+Ohne Ladeschalter funktioniert die Steuerung auch, dann nur über die Solltemperatur. In diesem Fall die normale Warmwasser-Solltemperatur wählen, nicht die der Einmalladung.
+
+## An der Wärmepumpe einstellen
+
+- Das eigene Warmwasserprogramm der Buderus so niedrig stellen, dass es nicht vor dem Manager heizt.
+- Die Dauer der Einmalladung stellt der Manager bei jedem Start auf die maximale Laufzeit (240 min), wenn die Entität „Ladedauer“ gewählt ist. Sonst von Hand mindestens so lang einstellen.
+
+## Regeln
+
+**Winter (Heizung an):** unter 43 °C sofort auf die Winter-Zieltemperatur, zu jeder Uhrzeit.
+
+**Sommer (Heizung aus)**, in dieser Reihenfolge:
+
+| Bedingung | Ziel |
+|---|---|
+| Ab Startzeit, Überschuss und nächste Stunde über den Schwellen (Boost) | 65 °C |
+| Unter 43 °C, Tagesprognose unter 15 kWh | 55 °C, sofort |
+| Unter 43 °C ab 12:00 | 65 °C bzw. 55 °C je nach Prognose, ab 18:00 immer 55 °C |
+| Unter 43 °C, gute Prognose, ab Startzeit und Überschuss vorhanden | 65 °C |
+| Ab Startzeit, gute Prognose, PV-Speicher über 50 %, heute noch keine Bereitung | 65 °C |
+| 12:00 bis 18:00, heute noch keine Bereitung | 65 °C bzw. 55 °C je nach Prognose |
+
+Die Startzeit ist 10:00, bei PV-Speicher über 50 % 09:00.
+
+Für jeden Start gilt außerdem:
+
+- kein Sperrtag
+- Speicher mindestens um die Hysterese unter dem Ziel
+- Cooldown seit der letzten Bereitung abgelaufen
+
+Eine laufende Bereitung endet am Ziel, nach der maximalen Laufzeit oder wenn die Wärmepumpe sie selbst beendet. Fällt der Überschuss weg, läuft sie weiter, damit der Verdichter nicht taktet. Danach wird die vorherige Solltemperatur wiederhergestellt.
+
+## Vorheizen vor dem Sperrtag
+
+Wurde am Tag vor einem Sperrtag bis 22:00 noch nicht geheizt und liegt der Speicher unter 50 °C, heizt der Manager auf 55 °C. Das gilt im Winter und im Sommer. Die Desinfektion startet so nicht mit kaltem Speicher. Die Bereitung darf nach Mitternacht zu Ende laufen.
+
+## Zirkulation
+
+Steigt der Speicher während einer Bereitung über 55 °C, läuft die Zirkulation 30 Minuten dauerhaft, höchstens einmal täglich. Danach wird die vorherige Betriebsart (z. B. `own prog`) wiederhergestellt, auch wenn die Bereitung schon beendet ist oder Home Assistant zwischendurch neu startet.
+
+Bei einem Ziel von 55 °C startet sie mit dieser Schwelle nicht, weil die Bereitung bei 54,5 °C endet. Soll sie auch dann laufen, die Schwelle auf 54 °C stellen.
+
+## Testen
+
+1. **Testbetrieb, einige Tage:** `sensor.warmwasser_manager_status` beobachten. Er zeigt z. B. „Testbetrieb – würde starten: Boost 65 °C“. In den Attributen stehen alle gelesenen Werte. Prüfen: Ist `pv_ueberschuss_w` bei Einspeisung positiv? Stimmt `betriebsmodus`?
+2. **Schaltbefehl von Hand:** Unter Entwicklerwerkzeuge → Aktionen `number.set_value` auf 55 und danach `switch.turn_on` für den Ladeschalter ausführen. Startet der Verdichter? Bleibt `sensor.boiler_dhw_auxelecheatnrgcons` (Heizstab-Energie) unverändert? Wird der Schalter in Home Assistant „an“?
+3. **Scharf schalten:** Testbetrieb in den Optionen ausschalten. Den ersten 65-°C-Boost beobachten.
+4. **Schnelltest:** Minimale WW-Temperatur und Ziele vorübergehend anheben, sodass ein Start fällig ist. Danach zurückstellen.
+
+Ausführliches Protokoll in `configuration.yaml`:
+
+```yaml
+logger:
+  logs:
+    custom_components.warmwasser_manager: debug
+```
+
+## Statusattribute für Automatisierungen
+
+`code` enthält den festen, maschinenlesbaren Grund (z. B. `pv_boost`, `sperrtag`, `taktschutz`), `letzter_endgrund` den Grund des letzten Endes. „wartet auf Bestätigung“ heißt: Der Ladeschalter wurde noch nicht als „an“ zurückgemeldet; der Befehl wird alle 10 Minuten wiederholt.
+
+## Aufbau
+
+| Datei | Aufgabe |
+|---|---|
+| `logic.py` | Entscheidungslogik als reine Funktion, ohne Home Assistant |
+| `coordinator.py` | Messwerte lesen, Zustand führen und speichern, Entscheidung ausführen |
+| `actuator.py` | Schreibzugriffe auf die Wärmepumpe |
+| `values.py` | Einheiten und Heizungsstatus normalisieren |
+| `config_flow.py`, `options_flow.py` | Einrichtung und Parameter |
+| `sensor.py` | Status, aktives Ziel, letzter Start |
+
+Automatische Tests: `pip install pytest-homeassistant-custom-component`, dann `pytest`.

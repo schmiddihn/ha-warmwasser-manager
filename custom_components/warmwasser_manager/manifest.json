@@ -1,0 +1,16 @@
+{
+  "domain": "warmwasser_manager",
+  "name": "Warmwasser-Manager",
+  "codeowners": [
+    "@schmiddihn"
+  ],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/schmiddihn/ha-warmwasser-manager",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/schmiddihn/ha-warmwasser-manager/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.2.0"
+}

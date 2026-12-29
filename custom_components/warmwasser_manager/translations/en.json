@@ -1,0 +1,201 @@
+{
+  "config": {
+    "step": {
+      "heatpump": {
+        "title": "Heat pump",
+        "description": "Select the Buderus heat pump entities.",
+        "data": {
+          "dhw_temp_entity": "DHW temperature",
+          "dhw_setpoint_entity": "DHW setpoint",
+          "dhw_charge_entity": "DHW charge switch (optional)",
+          "dhw_active_entity": "DHW active feedback (optional)",
+          "heating_entity": "Heating status (heating season)",
+          "charge_duration_entity": "Heat pump charge duration (optional)",
+          "circulation_entity": "Circulation mode (optional)"
+        },
+        "data_description": {
+          "dhw_temp_entity": "EMS-ESP: sensor.boiler_dhw_curtemp",
+          "dhw_setpoint_entity": "EMS-ESP: number.boiler_dhw_seltempsingle (Einmalladung / single charge)",
+          "dhw_charge_entity": "EMS-ESP: switch.thermostat_dhw_charge",
+          "dhw_active_entity": "EMS-ESP: binary_sensor.boiler_tapwateractive",
+          "heating_entity": "EMS-ESP: switch.boiler_heatingactivated, select.thermostat_hc1_mode / sensor.thermostat_hc1_summermode",
+          "charge_duration_entity": "Set to the maximum runtime on start. EMS-ESP: number.thermostat_dhw_chargeduration",
+          "circulation_entity": "Runs continuously for a while during a charge. EMS-ESP: select.thermostat_dhw_circmode"
+        }
+      },
+      "pv": {
+        "title": "PV system and battery",
+        "description": "Select the Fronius entities.",
+        "data": {
+          "surplus_entity": "PV surplus / grid export",
+          "surplus_invert": "Invert sign",
+          "pv_power_entity": "Current PV production",
+          "battery_soc_entity": "Battery state of charge"
+        },
+        "data_description": {
+          "surplus_invert": "Enable if export is reported as a negative value."
+        }
+      },
+      "forecast": {
+        "title": "Forecast",
+        "description": "Select the Solar Forecast ML entities.",
+        "data": {
+          "forecast_today_entity": "Forecast today",
+          "forecast_next_hour_entity": "Forecast next hour",
+          "dry_run": "Dry run"
+        },
+        "data_description": {
+          "forecast_today_entity": "Solar Forecast ML: the full-day forecast, not the remaining-day one.",
+          "forecast_next_hour_entity": "Solar Forecast ML: next hour forecast.",
+          "dry_run": "Only shows what would happen, switches nothing."
+        }
+      }
+    },
+    "error": {
+      "entity_not_found": "Entity not found.",
+      "not_numeric": "The entity is not numeric.",
+      "wrong_unit": "The entity's unit does not fit this field.",
+      "unknown_heating_state": "The state cannot be interpreted as heating on/off.",
+      "no_on_option": "The selection has no \"on\" option."
+    },
+    "abort": {
+      "reconfigure_successful": "Entities updated.",
+      "single_instance_allowed": "Already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Parameters",
+        "data": {
+          "dry_run": "Dry run (switch nothing)"
+        },
+        "sections": {
+          "temperatures": {
+            "name": "Temperatures",
+            "data": {
+              "min_temp": "Minimum DHW temperature",
+              "target_winter": "Winter target temperature",
+              "target_summer_low": "Summer target (poor forecast)",
+              "target_summer_high": "Summer target (good forecast / boost)",
+              "hysteresis": "Hysteresis",
+              "target_tolerance": "Target tolerance"
+            },
+            "data_description": {
+              "min_temp": "Below this, hot water is needed.",
+              "hysteresis": "Only start if the tank is at least this far below the target.",
+              "target_tolerance": "Target counts as reached this much earlier (sensor deviation)."
+            }
+          },
+          "schedule": {
+            "name": "Weekdays and times",
+            "data": {
+              "lock_days": "Lock days",
+              "start_regular": "Regular start time (summer)",
+              "start_early": "Early start time (summer)",
+              "fallback_start": "Fallback time (summer)",
+              "fallback_end": "Fallback and battery start until",
+              "cold_start_immediate": "Start immediately when cold and forecast is poor"
+            },
+            "data_description": {
+              "lock_days": "No control on these days (Buderus disinfection).",
+              "start_early": "Applies when the battery is above the SoC threshold.",
+              "fallback_start": "Latest start if there was no charge today or the tank is below minimum.",
+              "fallback_end": "After this, only heat below minimum and, without PV surplus, only to the low summer target.",
+              "cold_start_immediate": "Off: wait for the start time even then."
+            }
+          },
+          "pv": {
+            "name": "PV, battery and forecast",
+            "data": {
+              "forecast_threshold": "Daily forecast threshold",
+              "next_hour_threshold": "Next hour forecast threshold",
+              "surplus_threshold": "PV surplus threshold",
+              "pv_power_threshold": "Minimum PV production",
+              "soc_threshold": "Battery SoC threshold",
+              "battery_drain": "Drain battery ahead of PV production",
+              "boost_on_poor_day": "Allow boost on poor-forecast days"
+            },
+            "data_description": {
+              "pv_power_threshold": "Required in addition to the surplus.",
+              "battery_drain": "With a good forecast, start at the early time even without surplus, at most once a day.",
+              "boost_on_poor_day": "Off: never exceed the low summer target on poor days."
+            }
+          },
+          "protection": {
+            "name": "Cycling protection",
+            "data": {
+              "min_runtime": "Minimum runtime",
+              "max_runtime": "Maximum runtime",
+              "cooldown": "Cooldown between charges",
+              "stable_time": "Debounce time"
+            },
+            "data_description": {
+              "min_runtime": "Lock day and mode change only stop a charge after this.",
+              "max_runtime": "Safety stop if the target is not reached.",
+              "stable_time": "The surplus must persist this long."
+            }
+          },
+          "circulation": {
+            "name": "Circulation",
+            "data": {
+              "circulation_temp": "Start circulation above",
+              "circulation_runtime": "Circulation runtime"
+            },
+            "data_description": {
+              "circulation_temp": "Only during a charge, at most once a day.",
+              "circulation_runtime": "0 = off. The previous mode is restored afterwards."
+            }
+          },
+          "preheat_section": {
+            "name": "Preheat before lock day",
+            "data": {
+              "preheat": "Preheat",
+              "preheat_start": "Preheat from",
+              "preheat_below": "Only below tank temperature",
+              "preheat_target": "Preheat target temperature"
+            },
+            "data_description": {
+              "preheat": "On the day before a lock day if there was no charge that day, so disinfection starts with a warm tank.",
+              "preheat_start": "Possible until midnight; a running charge may finish afterwards."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "target_too_low": "Winter and low summer targets must be at least minimum + hysteresis.",
+      "high_below_low": "The high summer target must not be below the low one.",
+      "tolerance_too_high": "The tolerance must be smaller than the hysteresis.",
+      "time_order": "Order of times: early ≤ regular ≤ fallback < fallback end.",
+      "runtime_order": "Minimum runtime must be below maximum runtime.",
+      "preheat_too_low": "The preheat target must be at least tank temperature + hysteresis."
+    }
+  },
+  "selector": {
+    "weekday": {
+      "options": {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status"
+      },
+      "target": {
+        "name": "Active target"
+      },
+      "last_start": {
+        "name": "Last start"
+      }
+    }
+  }
+}

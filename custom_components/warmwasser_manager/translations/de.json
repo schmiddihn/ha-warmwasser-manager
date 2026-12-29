@@ -1,0 +1,201 @@
+{
+  "config": {
+    "step": {
+      "heatpump": {
+        "title": "Wärmepumpe",
+        "description": "Entitäten der Buderus-Wärmepumpe auswählen.",
+        "data": {
+          "dhw_temp_entity": "Warmwasser-Isttemperatur",
+          "dhw_setpoint_entity": "Warmwasser-Solltemperatur",
+          "dhw_charge_entity": "Schalter Warmwasser-Ladung (optional)",
+          "dhw_active_entity": "Rückmeldung Warmwasserbereitung aktiv (optional)",
+          "heating_entity": "Status Heizung (Heizperiode)",
+          "charge_duration_entity": "Ladedauer der Wärmepumpe (optional)",
+          "circulation_entity": "Zirkulation Betriebsart (optional)"
+        },
+        "data_description": {
+          "dhw_temp_entity": "EMS-ESP: sensor.boiler_dhw_curtemp",
+          "dhw_setpoint_entity": "EMS-ESP: number.boiler_dhw_seltempsingle (Einmalladung / single charge)",
+          "dhw_charge_entity": "EMS-ESP: switch.thermostat_dhw_charge",
+          "dhw_active_entity": "EMS-ESP: binary_sensor.boiler_tapwateractive",
+          "heating_entity": "EMS-ESP: switch.boiler_heatingactivated, select.thermostat_hc1_mode / sensor.thermostat_hc1_summermode",
+          "charge_duration_entity": "Wird beim Start auf die maximale Laufzeit gestellt. EMS-ESP: number.thermostat_dhw_chargeduration",
+          "circulation_entity": "Läuft während einer Bereitung zeitweise dauerhaft. EMS-ESP: select.thermostat_dhw_circmode"
+        }
+      },
+      "pv": {
+        "title": "PV-Anlage und Speicher",
+        "description": "Entitäten der Fronius-Anlage auswählen.",
+        "data": {
+          "surplus_entity": "PV-Überschuss / Einspeisung",
+          "surplus_invert": "Vorzeichen umkehren",
+          "pv_power_entity": "Aktuelle PV-Erzeugung",
+          "battery_soc_entity": "Ladezustand PV-Speicher"
+        },
+        "data_description": {
+          "surplus_invert": "Einschalten, wenn Einspeisung als negativer Wert gemeldet wird."
+        }
+      },
+      "forecast": {
+        "title": "Prognose",
+        "description": "Entitäten von Solar Forecast ML auswählen.",
+        "data": {
+          "forecast_today_entity": "Tagesprognose",
+          "forecast_next_hour_entity": "Prognose nächste Stunde",
+          "dry_run": "Testbetrieb"
+        },
+        "data_description": {
+          "forecast_today_entity": "Solar Forecast ML: „Prognose (heute)“, nicht „Resttag“.",
+          "forecast_next_hour_entity": "Solar Forecast ML: „Prognose Nächste Stunde“.",
+          "dry_run": "Zeigt nur an, was geschehen würde, und schaltet nichts."
+        }
+      }
+    },
+    "error": {
+      "entity_not_found": "Entität nicht gefunden.",
+      "not_numeric": "Die Entität liefert keine Zahl.",
+      "wrong_unit": "Die Einheit der Entität passt nicht zu diesem Feld.",
+      "unknown_heating_state": "Der Zustand lässt sich nicht als „Heizung an/aus“ deuten.",
+      "no_on_option": "Die Auswahl enthält keine Option „on“ / „an“."
+    },
+    "abort": {
+      "reconfigure_successful": "Entitäten wurden aktualisiert.",
+      "single_instance_allowed": "Bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Parameter",
+        "data": {
+          "dry_run": "Testbetrieb (nichts schalten)"
+        },
+        "sections": {
+          "temperatures": {
+            "name": "Temperaturen",
+            "data": {
+              "min_temp": "Minimale WW-Temperatur",
+              "target_winter": "Zieltemperatur Winter",
+              "target_summer_low": "Zieltemperatur Sommer (schwache Prognose)",
+              "target_summer_high": "Zieltemperatur Sommer (gute Prognose / Boost)",
+              "hysteresis": "Hysterese",
+              "target_tolerance": "Ziel-Toleranz"
+            },
+            "data_description": {
+              "min_temp": "Darunter wird Warmwasser benötigt.",
+              "hysteresis": "Ein Start erfolgt nur, wenn der Speicher mindestens so viel unter dem Ziel liegt.",
+              "target_tolerance": "Ziel gilt so viel früher als erreicht (Sensorabweichung)."
+            }
+          },
+          "schedule": {
+            "name": "Wochentage und Uhrzeiten",
+            "data": {
+              "lock_days": "Sperrtage",
+              "start_regular": "Standard-Startzeit Sommer",
+              "start_early": "Vorgezogene Startzeit Sommer",
+              "fallback_start": "Fallback-Uhrzeit Sommer",
+              "fallback_end": "Fallback und Speicher-Start bis",
+              "cold_start_immediate": "Unter Minimum bei schwacher Prognose sofort starten"
+            },
+            "data_description": {
+              "lock_days": "An diesen Tagen keine eigene Steuerung (Buderus-Desinfektion).",
+              "start_early": "Gilt, wenn der PV-Speicher über der SoC-Schwelle liegt.",
+              "fallback_start": "Spätester Start, wenn heute noch nicht aufbereitet wurde oder das Minimum unterschritten ist.",
+              "fallback_end": "Danach wird nur noch unterhalb des Minimums geheizt, ohne PV-Überschuss höchstens auf das niedrige Sommerziel.",
+              "cold_start_immediate": "Aus: auch dann erst ab der Startzeit."
+            }
+          },
+          "pv": {
+            "name": "PV, Speicher und Prognose",
+            "data": {
+              "forecast_threshold": "Schwelle Tagesprognose",
+              "next_hour_threshold": "Schwelle Prognose nächste Stunde",
+              "surplus_threshold": "Schwelle PV-Überschuss",
+              "pv_power_threshold": "Mindest-PV-Erzeugung",
+              "soc_threshold": "Schwelle PV-Speicher (SoC)",
+              "battery_drain": "PV-Speicher freiziehen",
+              "boost_on_poor_day": "Boost auch bei schwacher Tagesprognose"
+            },
+            "data_description": {
+              "pv_power_threshold": "Zusätzlich zum Überschuss nötig.",
+              "battery_drain": "Bei guter Prognose ab der vorgezogenen Startzeit auch ohne Überschuss starten, höchstens einmal täglich.",
+              "boost_on_poor_day": "Aus: an schwachen Tagen nie über das niedrige Sommerziel."
+            }
+          },
+          "protection": {
+            "name": "Taktschutz",
+            "data": {
+              "min_runtime": "Mindestlaufzeit",
+              "max_runtime": "Maximale Laufzeit",
+              "cooldown": "Cooldown zwischen zwei Bereitungen",
+              "stable_time": "Anti-Flatter-Zeit"
+            },
+            "data_description": {
+              "min_runtime": "Sperrtag und Moduswechsel beenden eine Bereitung erst danach.",
+              "max_runtime": "Sicherheitsabbruch, falls das Ziel nicht erreicht wird.",
+              "stable_time": "So lange muss der Überschuss anliegen."
+            }
+          },
+          "circulation": {
+            "name": "Zirkulation",
+            "data": {
+              "circulation_temp": "Zirkulation starten über",
+              "circulation_runtime": "Laufzeit der Zirkulation"
+            },
+            "data_description": {
+              "circulation_temp": "Nur während einer Bereitung, höchstens einmal täglich.",
+              "circulation_runtime": "0 = aus. Danach wird die vorherige Betriebsart wiederhergestellt."
+            }
+          },
+          "preheat_section": {
+            "name": "Vorheizen vor dem Sperrtag",
+            "data": {
+              "preheat": "Vorheizen",
+              "preheat_start": "Vorheizen ab",
+              "preheat_below": "Nur unter Speichertemperatur",
+              "preheat_target": "Zieltemperatur Vorheizen"
+            },
+            "data_description": {
+              "preheat": "Am Tag vor einem Sperrtag, wenn an diesem Tag noch nicht geheizt wurde. So startet die Desinfektion mit warmem Speicher.",
+              "preheat_start": "Bis Mitternacht möglich; eine laufende Bereitung darf danach zu Ende laufen."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "target_too_low": "Winter- und niedriges Sommerziel müssen mindestens „Minimum + Hysterese“ betragen.",
+      "high_below_low": "Das hohe Sommerziel darf nicht unter dem niedrigen liegen.",
+      "tolerance_too_high": "Die Ziel-Toleranz muss kleiner als die Hysterese sein.",
+      "time_order": "Reihenfolge der Uhrzeiten: vorgezogen ≤ Standard ≤ Fallback < Fallback-Ende.",
+      "runtime_order": "Die Mindestlaufzeit muss kleiner als die maximale Laufzeit sein.",
+      "preheat_too_low": "Das Vorheizziel muss mindestens „Speichertemperatur + Hysterese“ betragen."
+    }
+  },
+  "selector": {
+    "weekday": {
+      "options": {
+        "mon": "Montag",
+        "tue": "Dienstag",
+        "wed": "Mittwoch",
+        "thu": "Donnerstag",
+        "fri": "Freitag",
+        "sat": "Samstag",
+        "sun": "Sonntag"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status"
+      },
+      "target": {
+        "name": "Aktives Ziel"
+      },
+      "last_start": {
+        "name": "Letzter Start"
+      }
+    }
+  }
+}
