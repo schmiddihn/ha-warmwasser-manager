@@ -20,6 +20,7 @@ from homeassistant.util import dt as dt_util
 from .actuator import DhwActuator
 from .const import (
     CONF_BATTERY_SOC,
+    CONF_CONSUMPTION,
     CONF_DHW_ACTIVE,
     CONF_DHW_CHARGE,
     CONF_DHW_TEMP,
@@ -254,22 +255,36 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
         data = self.config_entry.data
 
         def number(key: str, units: dict[str | None, float]) -> float | None:
-            return read_number(self.hass.states.get(data[key]), units)
+            entity_id = data.get(key)
+            state = self.hass.states.get(entity_id) if entity_id else None
+            return read_number(state, units)
 
         # Fällt der Heizungsstatus kurz aus, gilt der zuletzt bekannte Modus.
         heating = read_heating(self.hass.states.get(data[CONF_HEATING]))
         if heating is not None:
             self._state.mode = Mode.WINTER if heating else Mode.SUMMER
 
-        surplus = number(CONF_SURPLUS, POWER_TO_W)
-        if surplus is not None and data.get(CONF_SURPLUS_INVERT):
-            surplus = -surplus
+        pv_power = number(CONF_PV_POWER, POWER_TO_W)
+        surplus: float | None
+        if data.get(CONF_CONSUMPTION):
+            # Enthält auch die Leistung, die gerade in den PV-Speicher fließt.
+            # Fronius meldet Verbrauch je nach Entität negativ, daher der Betrag.
+            consumption = number(CONF_CONSUMPTION, POWER_TO_W)
+            surplus = (
+                pv_power - abs(consumption)
+                if pv_power is not None and consumption is not None
+                else None
+            )
+        else:
+            surplus = number(CONF_SURPLUS, POWER_TO_W)
+            if surplus is not None and data.get(CONF_SURPLUS_INVERT):
+                surplus = -surplus
 
         return Measurements(
             temperature=number(CONF_DHW_TEMP, CELSIUS),
             mode=self._state.mode,
             surplus=surplus,
-            pv_power=number(CONF_PV_POWER, POWER_TO_W),
+            pv_power=pv_power,
             battery_soc=number(CONF_BATTERY_SOC, PERCENT),
             forecast_today=number(CONF_FORECAST_TODAY, ENERGY_TO_KWH),
             forecast_next_hour=number(CONF_FORECAST_NEXT_HOUR, HOUR_TO_KWH),

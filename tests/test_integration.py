@@ -564,3 +564,45 @@ async def test_preheat_runs_past_midnight(hass, freezer, pump) -> None:
     assert pump[2:] == [("turn_off", None), ("set", 48.0)]
     await advance(hass, freezer)
     assert status(hass) == "Sperre Samstag"
+
+
+# --- Überschuss aus Erzeugung und Verbrauch --------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("load", "unit", "expected"),
+    [
+        ("600", "W", 3400),
+        ("-600", "W", 3400),  # Fronius: Verbrauch negativ
+        ("0.6", "kW", 3400),
+        ("5000", "W", -1000),
+        ("unavailable", "W", None),
+    ],
+)
+async def test_surplus_from_consumption(hass, pump, load, unit, expected) -> None:
+    hass.states.async_set("sensor.pv_leistung", "4", {"unit_of_measurement": "kW"})
+    hass.states.async_set("sensor.verbrauch", load, {"unit_of_measurement": unit})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        # Die Einspeisung ist ebenfalls gewählt; der Verbrauch hat Vorrang.
+        data={**HEATPUMP, **PV, **FORECAST, "consumption_entity": "sensor.verbrauch"},
+        options={"dry_run": False},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(STATUS).attributes["pv_ueberschuss_w"] == expected
+
+
+async def test_config_flow_needs_one_surplus_source(hass) -> None:
+    hass.states.async_set("sensor.verbrauch", "600", {"unit_of_measurement": "W"})
+    flow = hass.config_entries.flow
+    result = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await flow.async_configure(result["flow_id"], HEATPUMP)
+    data = {k: v for k, v in PV.items() if k != "surplus_entity"}
+    result = await flow.async_configure(result["flow_id"], data)
+    assert result["errors"] == {"base": "surplus_source_missing"}
+    result = await flow.async_configure(
+        result["flow_id"], {**data, "consumption_entity": "sensor.verbrauch"}
+    )
+    assert result["step_id"] == "forecast"

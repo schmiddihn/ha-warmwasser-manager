@@ -27,13 +27,16 @@
         "title": "PV system and battery",
         "description": "Select the Fronius entities.",
         "data": {
-          "surplus_entity": "PV surplus / grid export",
-          "surplus_invert": "Invert sign",
+          "surplus_entity": "Grid export (alternative)",
+          "surplus_invert": "Invert sign of grid export",
           "pv_power_entity": "Current PV production",
-          "battery_soc_entity": "Battery state of charge"
+          "battery_soc_entity": "Battery state of charge",
+          "consumption_entity": "House consumption (recommended)"
         },
         "data_description": {
-          "surplus_invert": "Enable if export is reported as a negative value."
+          "surplus_invert": "Enable if export is reported as a negative value.",
+          "consumption_entity": "Surplus = PV production − house consumption, so it includes power currently charging the battery. Choose consumption without battery charging; the sign does not matter.",
+          "surplus_entity": "Only used if no house consumption is selected."
         }
       },
       "forecast": {
@@ -56,7 +59,8 @@
       "not_numeric": "The entity is not numeric.",
       "wrong_unit": "The entity's unit does not fit this field.",
       "unknown_heating_state": "The state cannot be interpreted as heating on/off.",
-      "no_on_option": "The selection has no \"on\" option."
+      "no_on_option": "The selection has no \"on\" option.",
+      "surplus_source_missing": "Please select house consumption or grid export."
     },
     "abort": {
       "reconfigure_successful": "Entities updated.",

@@ -27,13 +27,16 @@
         "title": "PV-Anlage und Speicher",
         "description": "Entitäten der Fronius-Anlage auswählen.",
         "data": {
-          "surplus_entity": "PV-Überschuss / Einspeisung",
-          "surplus_invert": "Vorzeichen umkehren",
+          "surplus_entity": "Einspeisung (Alternative)",
+          "surplus_invert": "Vorzeichen der Einspeisung umkehren",
           "pv_power_entity": "Aktuelle PV-Erzeugung",
-          "battery_soc_entity": "Ladezustand PV-Speicher"
+          "battery_soc_entity": "Ladezustand PV-Speicher",
+          "consumption_entity": "Hausverbrauch (empfohlen)"
         },
         "data_description": {
-          "surplus_invert": "Einschalten, wenn Einspeisung als negativer Wert gemeldet wird."
+          "surplus_invert": "Einschalten, wenn Einspeisung als negativer Wert gemeldet wird.",
+          "consumption_entity": "Überschuss = PV-Erzeugung − Hausverbrauch. Enthält so auch die Leistung, die gerade in den PV-Speicher fließt. Verbrauch ohne Batterieladung wählen; das Vorzeichen ist egal.",
+          "surplus_entity": "Nur verwendet, wenn kein Hausverbrauch gewählt ist."
         }
       },
       "forecast": {
@@ -56,7 +59,8 @@
       "not_numeric": "Die Entität liefert keine Zahl.",
       "wrong_unit": "Die Einheit der Entität passt nicht zu diesem Feld.",
       "unknown_heating_state": "Der Zustand lässt sich nicht als „Heizung an/aus“ deuten.",
-      "no_on_option": "Die Auswahl enthält keine Option „on“ / „an“."
+      "no_on_option": "Die Auswahl enthält keine Option „on“ / „an“.",
+      "surplus_source_missing": "Bitte Hausverbrauch oder Einspeisung auswählen."
     },
     "abort": {
       "reconfigure_successful": "Entitäten wurden aktualisiert.",

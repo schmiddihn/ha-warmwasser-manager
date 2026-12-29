@@ -1,5 +1,8 @@
 # Änderungen
 
+## 1.3.0
+- PV-Überschuss wird aus Erzeugung und Hausverbrauch berechnet; Einspeisung bleibt als Alternative
+
 ## 1.2.0
 - Vorheizen am Abend vor einem Sperrtag
 

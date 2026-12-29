@@ -22,6 +22,7 @@ from .const import (
     CONF_BATTERY_SOC,
     CONF_CHARGE_DURATION,
     CONF_CIRCULATION,
+    CONF_CONSUMPTION,
     CONF_DHW_ACTIVE,
     CONF_DHW_CHARGE,
     CONF_DHW_SETPOINT,
@@ -49,6 +50,7 @@ from .values import (
 
 NUMERIC_ENTITIES: dict[str, dict[str | None, float]] = {
     CONF_DHW_TEMP: CELSIUS,
+    CONF_CONSUMPTION: POWER_TO_W,
     CONF_SURPLUS: POWER_TO_W,
     CONF_PV_POWER: POWER_TO_W,
     CONF_BATTERY_SOC: PERCENT,
@@ -79,9 +81,10 @@ HEATPUMP_SCHEMA = vol.Schema(
 )  # fmt: skip
 PV_SCHEMA = vol.Schema(
     {
-        vol.Required(CONF_SURPLUS): _entity("sensor", "input_number"),
-        vol.Required(CONF_SURPLUS_INVERT, default=False): selector.BooleanSelector(),
         vol.Required(CONF_PV_POWER): _entity("sensor", "input_number"),
+        vol.Optional(CONF_CONSUMPTION): _entity("sensor", "input_number"),
+        vol.Optional(CONF_SURPLUS): _entity("sensor", "input_number"),
+        vol.Required(CONF_SURPLUS_INVERT, default=False): selector.BooleanSelector(),
         vol.Required(CONF_BATTERY_SOC): _entity("sensor", "input_number"),
     }
 )
@@ -178,6 +181,10 @@ class WarmwasserConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Fronius-Entitäten."""
         errors = self._process(PV_SCHEMA, user_input)
+        if user_input is not None and not (
+            user_input.get(CONF_CONSUMPTION) or user_input.get(CONF_SURPLUS)
+        ):
+            errors["base"] = "surplus_source_missing"
         if user_input is not None and not errors:
             return await self.async_step_forecast()
         return self._form("pv", PV_SCHEMA, user_input, errors)

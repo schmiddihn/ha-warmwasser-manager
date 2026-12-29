@@ -30,11 +30,14 @@ Die EMS-ESP-Namen sind die Standardnamen; sie können bei dir abweichen.
 | Ladedauer der Wärmepumpe | `number.thermostat_dhw_chargeduration` |
 | Zirkulation Betriebsart | `select.thermostat_dhw_circmode` |
 | Status Heizung | Entität, die du beim Start/Stopp der Heizperiode umschaltest, z. B. `switch.boiler_heatingactivated` oder `select.thermostat_hc1_mode` |
-| PV-Überschuss | Fronius-Netzleistung. Ist Einspeisung negativ, „Vorzeichen umkehren“ einschalten |
 | PV-Erzeugung | aktuelle PV-Leistung des Wechselrichters in W oder kW |
+| Hausverbrauch | Verbrauch des Hauses ohne Batterieladung, bei Fronius die Verbrauchsleistung („Leistung Verbrauch“) |
+| Einspeisung | nur nötig ohne Hausverbrauch. Ist Einspeisung negativ, „Vorzeichen umkehren“ einschalten |
 | Ladezustand | Ladezustand (SoC) des Batteriespeichers in % |
 | Tagesprognose | Solar Forecast ML „Prognose (heute)“, **nicht** „Resttag“ |
 | Nächste Stunde | Solar Forecast ML „Prognose Nächste Stunde“ |
+
+**PV-Überschuss:** Der Manager rechnet Erzeugung minus Hausverbrauch. Damit zählt auch die Leistung, die gerade in den PV-Speicher fließt. Bei der Einspeisung allein wäre der Überschuss fast null, bis der Speicher voll ist.
 
 `binary_sensor.boiler_heatingactive` eignet sich nicht als Heizungsstatus: Er folgt dem Verdichter und würde ständig zwischen Winter und Sommer wechseln.
 
@@ -82,7 +85,7 @@ Bei einem Ziel von 55 °C startet sie mit dieser Schwelle nicht, weil die Bereit
 
 ## Testen
 
-1. **Testbetrieb, einige Tage:** `sensor.warmwasser_manager_status` beobachten. Er zeigt z. B. „Testbetrieb – würde starten: Boost 65 °C“. In den Attributen stehen alle gelesenen Werte. Prüfen: Ist `pv_ueberschuss_w` bei Einspeisung positiv? Stimmt `betriebsmodus`?
+1. **Testbetrieb, einige Tage:** `sensor.warmwasser_manager_status` beobachten. Er zeigt z. B. „Testbetrieb – würde starten: Boost 65 °C“. In den Attributen stehen alle gelesenen Werte. Prüfen: Ist `pv_ueberschuss_w` gleich Erzeugung minus Hausverbrauch? Stimmt `betriebsmodus`?
 2. **Schaltbefehl von Hand:** Unter Entwicklerwerkzeuge → Aktionen `number.set_value` auf 55 und danach `switch.turn_on` für den Ladeschalter ausführen. Startet der Verdichter? Bleibt `sensor.boiler_dhw_auxelecheatnrgcons` (Heizstab-Energie) unverändert? Wird der Schalter in Home Assistant „an“?
 3. **Scharf schalten:** Testbetrieb in den Optionen ausschalten. Den ersten 65-°C-Boost beobachten.
 4. **Schnelltest:** Minimale WW-Temperatur und Ziele vorübergehend anheben, sodass ein Start fällig ist. Danach zurückstellen.

@@ -174,7 +174,7 @@ class Measurements:
 
     temperature: float | None  # °C
     mode: Mode | None
-    surplus: float | None  # W, positiv = Einspeisung
+    surplus: float | None  # W, positiv = Überschuss
     pv_power: float | None  # W
     battery_soc: float | None  # %
     forecast_today: float | None  # kWh
