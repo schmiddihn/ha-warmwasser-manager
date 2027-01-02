@@ -80,6 +80,7 @@ class Reason(StrEnum):
     BATTERY_DRAIN = "pv_speicher_freiziehen"
     FALLBACK = "fallback"
     PREHEAT = "vorheizen_vor_sperrtag"
+    MANUAL = "von_hand"
     # Warten / Sperren
     LOCK_DAY = "sperrtag"
     COOLDOWN = "taktschutz"
@@ -96,6 +97,7 @@ class Reason(StrEnum):
     RELEASED = "von_waermepumpe_beendet"
     MODE_CHANGED = "betriebsmodus_gewechselt"
     DISABLED = "steuerung_abgeschaltet"
+    MANUAL_STOP = "von_hand_beendet"
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,6 +206,12 @@ class Circulation:
 
     started: datetime
     original_option: str
+    runtime: timedelta
+
+    @property
+    def until(self) -> datetime:
+        """Zeitpunkt, zu dem die vorherige Betriebsart zurückkommt."""
+        return self.started + self.runtime
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,6 +237,38 @@ class Decision:
 
 
 @dataclass(frozen=True, slots=True)
+class Condition:
+    """Ein Eingang im Logikplan."""
+
+    text: str
+    value: str
+    ok: bool
+    # Speicher hat noch Platz; nur für den Statustext „warm genug“ nötig
+    is_room: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Branch:
+    """Ein Zweig des Logikplans: Sind alle Bedingungen erfüllt, wird geheizt."""
+
+    name: str
+    reason: Reason
+    target: float
+    conditions: list[Condition]
+
+    @property
+    def ok(self) -> bool:
+        """UND-Verknüpfung aller Bedingungen."""
+        return all(condition.ok for condition in self.conditions)
+
+    @property
+    def only_too_warm(self) -> bool:
+        """Scheitert nur daran, dass der Speicher noch warm genug ist?"""
+        missing = [c for c in self.conditions if not c.ok]
+        return bool(missing) and all(c.is_room for c in missing)
+
+
+@dataclass(frozen=True, slots=True)
 class Check:
     """Eine Bedingung mit Messwert und Schwelle."""
 
@@ -241,6 +281,14 @@ class Check:
     def ok(self) -> bool:
         """Schwelle erreicht? Ein fehlender Messwert gilt als nicht erfüllt."""
         return self.value is not None and self.value >= self.threshold
+
+    def condition(self) -> Condition:
+        """Darstellung für den Logikplan."""
+        return Condition(
+            f"{self.name} ab {_quantity(self.threshold, self.unit)}",
+            _quantity(self.value, self.unit),
+            self.ok,
+        )
 
 
 def surplus_checks(m: Measurements, s: Settings) -> list[Check]:
@@ -295,21 +343,59 @@ def decide(now: datetime, m: Measurements, s: Settings, rt: Runtime) -> Decision
     if m.mode is None:
         return _wait(Reason.NO_MODE, "Heizungsstatus nicht verfügbar")
 
-    if _preheat_due(now, m.temperature, s, rt):
-        wanted = _start(Reason.PREHEAT, s.preheat_target)
-    elif m.mode is Mode.WINTER:
-        wanted = _evaluate_winter(m.temperature, s)
-    else:
-        wanted = _evaluate_summer(now, m.temperature, m, s, rt)
+    candidates = branches(now, m, s, rt)
+    branch = next((b for b in candidates if b.ok), None)
+    if branch is None:
+        if any(b.only_too_warm for b in candidates):
+            text = f"Speicher warm genug ({_deg(m.temperature)})"
+            return _wait(Reason.WARM_ENOUGH, text)
+        if m.mode is Mode.WINTER:
+            text = f"Winter: warm genug ({_deg(m.temperature)})"
+            return _wait(Reason.WARM_ENOUGH, text)
+        return _waiting_in_summer(now, m.temperature, m, s, rt)
+    if (until := _cooldown_until(now, s, rt)) is not None:
+        return _wait(Reason.COOLDOWN, f"Taktschutz bis {until:%H:%M}")
+    return Decision(
+        Action.START,
+        branch.reason,
+        _running_text(branch.reason, branch.target),
+        branch.target,
+    )
 
-    if wanted.action is not Action.START or wanted.target is None:
-        return wanted
-    if m.temperature > wanted.target - s.hysteresis:
-        return _wait(Reason.WARM_ENOUGH, f"Speicher warm genug ({_deg(m.temperature)})")
-    if rt.last_end is not None and now < (until := rt.last_end + s.cooldown):
-        until_local = until.astimezone(now.tzinfo)
-        return _wait(Reason.COOLDOWN, f"Taktschutz bis {until_local:%H:%M}")
-    return wanted
+
+def releases(now: datetime, s: Settings, rt: Runtime) -> list[Condition]:
+    """Freigaben, die zusätzlich zu einem erfüllten Zweig nötig sind."""
+    until = _cooldown_until(now, s, rt)
+    return [
+        Condition(
+            "Kein Sperrtag",
+            WEEKDAY_NAMES[now.weekday()],
+            now.weekday() not in s.lock_days,
+        ),
+        Condition(
+            "Taktschutz abgelaufen",
+            f"bis {until:%H:%M}" if until else "",
+            until is None,
+        ),
+    ]
+
+
+def branches(now: datetime, m: Measurements, s: Settings, rt: Runtime) -> list[Branch]:
+    """Alle Zweige, die derzeit zu einem Start führen können, nach Vorrang."""
+    if m.mode is None:
+        return []
+    result = [_preheat_branch(now, m, s, rt)] if s.preheat else []
+    if m.mode is Mode.WINTER:
+        result.append(
+            Branch(
+                "Unter Minimum",
+                Reason.WINTER_COLD,
+                s.target_winter,
+                [_below(m, s.min_temp, s.target_winter, s)],
+            )
+        )
+        return result
+    return result + _summer_branches(now, m, s, rt)
 
 
 def decide_circulation(
@@ -327,8 +413,7 @@ def decide_circulation(
     Bereitung vorher fertig ist.
     """
     if circulation is not None:
-        expired = now - circulation.started >= s.circulation_runtime
-        return Action.STOP if expired else Action.NONE
+        return Action.STOP if now >= circulation.until else Action.NONE
     if (
         session is not None
         and not done_today
@@ -356,18 +441,21 @@ def _decide_running(
 
     locked = now.weekday() in s.lock_days
     if elapsed >= s.min_runtime:
-        # Das Vorheizen darf in den Sperrtag hinein zu Ende laufen.
-        if locked and session.reason is not Reason.PREHEAT:
+        # Vorheizen und Handstart dürfen auch am Sperrtag zu Ende laufen.
+        if locked and session.reason not in (Reason.PREHEAT, Reason.MANUAL):
             day = WEEKDAY_NAMES[now.weekday()]
             return _stop(Reason.LOCK_DAY, f"Beendet: Sperre {day}")
         still_cold = m.temperature is None or m.temperature < s.min_temp
-        if m.mode is not None and m.mode is not session.mode and not still_cold:
+        mode_changed = m.mode is not None and m.mode is not session.mode
+        if mode_changed and not still_cold and session.reason is not Reason.MANUAL:
             return _stop(Reason.MODE_CHANGED, "Beendet: Betriebsmodus gewechselt")
 
     # Läuft bereits mit niedrigerem Ziel und jetzt lohnt der Boost: Ziel nur
-    # anheben, das kostet keinen zusätzlichen Verdichterstart.
+    # anheben, das kostet keinen zusätzlichen Verdichterstart. Ein von Hand
+    # gewähltes Ziel bleibt unverändert.
     if (
         not locked
+        and session.reason is not Reason.MANUAL
         and m.mode is Mode.SUMMER
         and session.mode is Mode.SUMMER
         and session.target < s.target_high
@@ -388,82 +476,186 @@ def _decide_running(
     )
 
 
-def _preheat_due(now: datetime, temperature: float, s: Settings, rt: Runtime) -> bool:
+def _preheat_branch(now: datetime, m: Measurements, s: Settings, rt: Runtime) -> Branch:
     """Speicher vor dem Sperrtag anwärmen, damit die Desinfektion warm startet."""
-    return (
-        s.preheat
-        and (now.weekday() + 1) % 7 in s.lock_days
-        and now.time() >= s.preheat_start
-        and not rt.prepared_today
-        and temperature < s.preheat_below
+    return Branch(
+        "Vorheizen vor Sperrtag",
+        Reason.PREHEAT,
+        s.preheat_target,
+        [
+            Condition(
+                "Morgen ist Sperrtag",
+                WEEKDAY_NAMES[(now.weekday() + 1) % 7],
+                (now.weekday() + 1) % 7 in s.lock_days,
+            ),
+            _from(now, s.preheat_start),
+            _not_prepared(rt),
+            _below(m, s.preheat_below, s.preheat_target, s),
+        ],
     )
 
 
-def _evaluate_winter(temperature: float, s: Settings) -> Decision:
-    if temperature < s.min_temp:
-        return _start(Reason.WINTER_COLD, s.target_winter)
-    return _wait(Reason.WARM_ENOUGH, f"Winter: warm genug ({_deg(temperature)})")
+def _summer_branches(
+    now: datetime, m: Measurements, s: Settings, rt: Runtime
+) -> list[Branch]:
+    good = _good_forecast(m, s)
+    day_target = s.target_high if good else s.target_low
+    # Abends nicht mehr auf 65 °C puffern
+    evening = now.time() >= s.fallback_end
+    cold_target = s.target_low if evening else day_target
+    start_time = _from(now, earliest_start(m, s))
+    stable = f"Stabil seit {s.stable_time / timedelta(minutes=1):.0f} min"
+
+    poor_forecast = Condition(
+        f"Prognose heute unter {_quantity(s.forecast_threshold, 'kWh')}",
+        _quantity(m.forecast_today, "kWh"),
+        m.forecast_today is not None and not good,
+    )
+    result = [
+        Branch(
+            "Boost",
+            Reason.BOOST,
+            s.target_high,
+            [
+                start_time,
+                *(check.condition() for check in boost_checks(m, s)),
+                Condition(stable, "", rt.boost_stable),
+                _room(m, s.target_high, s),
+            ],
+        ),
+        Branch(
+            "Kalt, schwache Prognose",
+            Reason.COLD_POOR_FORECAST,
+            s.target_low,
+            [
+                _below(m, s.min_temp, s.target_low, s),
+                poor_forecast,
+                *([] if s.cold_start_immediate else [start_time]),
+            ],
+        ),
+        Branch(
+            "Kalt, spätester Start",
+            Reason.FALLBACK,
+            cold_target,
+            [_below(m, s.min_temp, cold_target, s), _from(now, s.fallback_start)],
+        ),
+        Branch(
+            "Kalt, Überschuss da",
+            Reason.COLD_SURPLUS,
+            day_target,
+            [
+                _below(m, s.min_temp, day_target, s),
+                start_time,
+                *(check.condition() for check in surplus_checks(m, s)),
+                Condition(stable, "", rt.surplus_stable),
+            ],
+        ),
+    ]
+    if s.battery_drain:
+        result.append(
+            Branch(
+                "PV-Speicher freiziehen",
+                Reason.BATTERY_DRAIN,
+                s.target_high,
+                [
+                    start_time,
+                    Check(
+                        "Prognose heute", m.forecast_today, s.forecast_threshold, "kWh"
+                    ).condition(),
+                    Condition(
+                        f"PV-Speicher über {_quantity(s.soc_threshold, '%')}",
+                        _quantity(m.battery_soc, "%"),
+                        m.battery_soc is not None and m.battery_soc > s.soc_threshold,
+                    ),
+                    _before(now, s.fallback_end),
+                    _not_prepared(rt),
+                    _room(m, s.target_high, s),
+                ],
+            )
+        )
+    result.append(
+        Branch(
+            "Fallback",
+            Reason.FALLBACK,
+            day_target,
+            [
+                _from(now, s.fallback_start),
+                _before(now, s.fallback_end),
+                _not_prepared(rt),
+                _room(m, day_target, s),
+            ],
+        )
+    )
+    return result
 
 
-def _evaluate_summer(
+def _waiting_in_summer(
     now: datetime, temperature: float, m: Measurements, s: Settings, rt: Runtime
 ) -> Decision:
-    good = _good_forecast(m, s)
-    poor = m.forecast_today is not None and not good
-    day_target = s.target_high if good else s.target_low
-    cold = temperature < s.min_temp
-
+    """Verständlich sagen, worauf gewartet wird."""
     clock = now.time()
     earliest = earliest_start(m, s)
-    in_window = clock >= earliest
-    fallback_due = clock >= s.fallback_start
-    evening = clock >= s.fallback_end
-    battery_full = m.battery_soc is not None and m.battery_soc > s.soc_threshold
-
-    # 1. Boost: nächste Stunde ertragreich und Überschuss vorhanden
-    if in_window and rt.boost_stable:
-        return _start(Reason.BOOST, s.target_high)
-    if cold:
-        # 2. Schwacher Tag: Warten bringt nichts
-        if poor and (s.cold_start_immediate or in_window):
-            return _start(Reason.COLD_POOR_FORECAST, s.target_low)
-        # 3. Spätestens zur Fallback-Zeit; abends nicht mehr auf 65 °C puffern
-        if fallback_due:
-            return _start(Reason.FALLBACK, s.target_low if evening else day_target)
-        # 4. Guter Tag: Überschuss ist da
-        if in_window and rt.surplus_stable:
-            return _start(Reason.COLD_SURPLUS, day_target)
-    if not rt.prepared_today and not evening:
-        # 5. PV-Speicher für die kommende Erzeugung freiziehen
-        if in_window and good and battery_full and s.battery_drain:
-            return _start(Reason.BATTERY_DRAIN, s.target_high)
-        # 6. Heute noch keine Aufbereitung
-        if fallback_due:
-            return _start(Reason.FALLBACK, day_target)
-
-    # Kein Start: verständlich sagen, worauf gewartet wird
-    if cold and in_window:
+    if clock < earliest:
+        return _wait(Reason.WAIT_START_TIME, f"Wartet auf {earliest:%H:%M}")
+    if temperature < s.min_temp:
         return _wait(
             Reason.WAIT_SURPLUS,
             f"Wartet auf PV-Überschuss (spätestens {s.fallback_start:%H:%M})",
         )
-    if not in_window:
-        return _wait(Reason.WAIT_START_TIME, f"Wartet auf {earliest:%H:%M}")
     if rt.prepared_today:
         return _wait(Reason.DONE_TODAY, "Heute bereits aufbereitet")
-    if evening:
+    if clock >= s.fallback_end:
         return _wait(Reason.WARM_ENOUGH, f"Speicher warm genug ({_deg(temperature)})")
     return _wait(
         Reason.WAIT_FALLBACK, f"Wartet auf Boost oder {s.fallback_start:%H:%M}"
     )
 
 
+# --- Bausteine für Bedingungen --------------------------------------------------
+
+
+def _below(m: Measurements, limit: float, target: float, s: Settings) -> Condition:
+    """Speicher unter einer Grenze (und weit genug unter dem Ziel)."""
+    ok = (
+        m.temperature is not None
+        and m.temperature < limit
+        and m.temperature <= target - s.hysteresis
+    )
+    return Condition(f"Speicher unter {_deg(limit)}", _temperature(m), ok)
+
+
+def _room(m: Measurements, target: float, s: Settings) -> Condition:
+    """Speicher mindestens um die Hysterese unter dem Ziel."""
+    limit = target - s.hysteresis
+    ok = m.temperature is not None and m.temperature <= limit
+    return Condition(f"Speicher bis {_deg(limit)}", _temperature(m), ok, is_room=True)
+
+
+def _from(now: datetime, start: time) -> Condition:
+    return Condition(f"Ab {start:%H:%M} Uhr", f"{now:%H:%M}", now.time() >= start)
+
+
+def _before(now: datetime, end: time) -> Condition:
+    return Condition(f"Vor {end:%H:%M} Uhr", f"{now:%H:%M}", now.time() < end)
+
+
+def _not_prepared(rt: Runtime) -> Condition:
+    return Condition(
+        "Heute noch nicht geheizt",
+        "schon geheizt" if rt.prepared_today else "",
+        not rt.prepared_today,
+    )
+
+
+def _cooldown_until(now: datetime, s: Settings, rt: Runtime) -> datetime | None:
+    """Ende des Taktschutzes in Ortszeit; None, wenn er abgelaufen ist."""
+    if rt.last_end is None or now >= (until := rt.last_end + s.cooldown):
+        return None
+    return until.astimezone(now.tzinfo)
+
+
 def _good_forecast(m: Measurements, s: Settings) -> bool:
     return m.forecast_today is not None and m.forecast_today >= s.forecast_threshold
-
-
-def _start(reason: Reason, target: float) -> Decision:
-    return Decision(Action.START, reason, _running_text(reason, target), target)
 
 
 def _stop(reason: Reason, text: str) -> Decision:
@@ -482,6 +674,7 @@ def _running_text(reason: Reason, target: float) -> str:
         Reason.COLD_SURPLUS: f"Heizt auf {_deg(target)} (PV-Überschuss)",
         Reason.BATTERY_DRAIN: f"Heizt auf {_deg(target)} (PV-Speicher freiziehen)",
         Reason.PREHEAT: f"Heizt auf {_deg(target)} (Vorheizen vor Sperrtag)",
+        Reason.MANUAL: f"Von Hand: heizt auf {_deg(target)}",
         Reason.FALLBACK: f"Heizt auf {_deg(target)} (Fallback)",
     }
     return details.get(reason, f"Heizt auf {_deg(target)}")
@@ -489,3 +682,17 @@ def _running_text(reason: Reason, target: float) -> str:
 
 def _deg(value: float) -> str:
     return f"{value:.1f}".removesuffix(".0").replace(".", ",") + " °C"
+
+
+def _temperature(m: Measurements) -> str:
+    return "–" if m.temperature is None else _deg(m.temperature)
+
+
+def _quantity(value: float | None, unit: str) -> str:
+    """Messwert mit Einheit, Leistungen in kW."""
+    if value is None:
+        return "–"
+    if unit == "W":
+        value, unit = value / 1000, "kW"
+    text = f"{value:.0f}" if unit == "%" else f"{value:.1f}".removesuffix(".0")
+    return f"{text.replace('.', ',')} {unit}"

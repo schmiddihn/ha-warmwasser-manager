@@ -22,6 +22,7 @@ from .coordinator import (
     WarmwasserCoordinator,
     get_store,
 )
+from .services import async_register_services
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,7 +34,9 @@ CARD_FILE = "warmwasser-manager-card.js"
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Lovelace-Karte bereitstellen und in der Oberfläche laden."""
+    """Aktionen anmelden und Lovelace-Karte bereitstellen."""
+    async_register_services(hass)
+
     url = f"/{DOMAIN}/{CARD_FILE}"
     path = Path(__file__).parent / "frontend" / CARD_FILE
     await hass.http.async_register_static_paths(

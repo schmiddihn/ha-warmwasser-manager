@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable
 from dataclasses import asdict, dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_ON
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -21,6 +22,8 @@ from .actuator import DhwActuator
 from .const import (
     CONF_BATTERY_SOC,
     CONF_CONSUMPTION,
+    CONF_DEDUCT,
+    CONF_DEDUCT_LOCK,
     CONF_DHW_ACTIVE,
     CONF_DHW_CHARGE,
     CONF_DHW_TEMP,
@@ -31,6 +34,7 @@ from .const import (
     CONF_PV_POWER,
     CONF_SURPLUS,
     CONF_SURPLUS_INVERT,
+    DEFAULT_MANUAL_CIRCULATION,
     DEFAULT_OPTIONS,
     DOMAIN,
     ERROR_BACKOFF,
@@ -41,8 +45,9 @@ from .const import (
 )
 from .logic import (
     Action,
-    Check,
+    Branch,
     Circulation,
+    Condition,
     Decision,
     Measurements,
     Mode,
@@ -50,10 +55,11 @@ from .logic import (
     Runtime,
     Session,
     Settings,
-    boost_checks,
     boost_ok,
+    branches,
     decide,
     decide_circulation,
+    releases,
     surplus_ok,
 )
 from .values import (
@@ -88,7 +94,12 @@ class CoordinatorData:
     circulation_until: datetime | None
     min_temp: float
     boost_target: float
-    boost_checks: list[Check]
+    manual_target: float
+    branches: list[Branch]
+    releases: list[Condition]
+    has_circulation: bool
+    deducted: float | None  # W, vom Hausverbrauch abgezogen; None = kein Abzug
+    deduct_locked: bool
 
 
 @dataclass(slots=True)
@@ -132,6 +143,8 @@ class PersistentState:
             circulation = Circulation(
                 started=datetime.fromisoformat(data["started"]),
                 original_option=data["original_option"],
+                # Bis 1.4 ohne eigene Laufzeit gespeichert
+                runtime=timedelta(minutes=data.get("runtime", 30)),
             )
         circulated = raw.get("circulated_on")
         prepared = raw.get("prepared_on")
@@ -150,7 +163,13 @@ class PersistentState:
 
 def _json_dict(items: list[tuple[str, Any]]) -> dict[str, Any]:
     return {
-        key: value.isoformat() if isinstance(value, date) else value
+        key: (
+            value.isoformat()
+            if isinstance(value, date)
+            else value / timedelta(minutes=1)
+            if isinstance(value, timedelta)
+            else value
+        )
         for key, value in items
     }
 
@@ -189,6 +208,10 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
         self._circulation_retry_at: datetime | None = None
         self._circulation_error: str | None = None
         self._last_logged: str | None = None
+        self._deducted: float | None = None
+        self._deduct_locked = False
+        # Auswertung und Bedienung von Hand dürfen sich nicht überschneiden.
+        self._lock = asyncio.Lock()
 
     async def _async_setup(self) -> None:
         """Gespeicherten Zustand laden und auf Änderungen hören."""
@@ -198,7 +221,13 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
         data = self.config_entry.data
         watched = [
             data[key]
-            for key in (CONF_DHW_TEMP, CONF_DHW_CHARGE, CONF_DHW_ACTIVE, CONF_HEATING)
+            for key in (
+                CONF_DHW_TEMP,
+                CONF_DHW_CHARGE,
+                CONF_DHW_ACTIVE,
+                CONF_HEATING,
+                CONF_DEDUCT_LOCK,
+            )
             if data.get(key)
         ]
         self.config_entry.async_on_unload(
@@ -212,12 +241,16 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
             self.hass.async_create_task(self.async_request_refresh())
 
     async def _async_update_data(self) -> CoordinatorData:
+        async with self._lock:
+            return await self._async_evaluate()
+
+    async def _async_evaluate(self) -> CoordinatorData:
         now = dt_util.now()
         before = self._state.as_dict()
         measurements = self._read_measurements()
         settings = self._limited_settings()
 
-        if self._feedback_active():
+        if self._is_on(CONF_DHW_ACTIVE):
             self._state.prepared_on = now.date()
         self._track_switch(now)
 
@@ -229,9 +262,7 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
         circulation = self._state.circulation
         circulation_until = None
         if circulation is not None:
-            circulation_until = dt_util.as_local(
-                circulation.started + self.settings.circulation_runtime
-            )
+            circulation_until = dt_util.as_local(circulation.until)
             status = f"{status} (Zirkulation bis {circulation_until:%H:%M})"
 
         if self._state.as_dict() != before:
@@ -254,8 +285,23 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
             circulation_until=circulation_until,
             min_temp=settings.min_temp,
             boost_target=settings.target_high,
-            boost_checks=boost_checks(measurements, settings),
+            manual_target=settings.target_low,
+            branches=branches(now, measurements, settings, runtime),
+            releases=self._all_releases(now, settings, runtime),
+            has_circulation=self._actuator.circulation_on_option is not None,
+            deducted=self._deducted,
+            deduct_locked=self._deduct_locked,
         )
+
+    def _all_releases(
+        self, now: datetime, settings: Settings, runtime: Runtime
+    ) -> list[Condition]:
+        """Freigaben der Logik, ergänzt um die des Koordinators."""
+        result = releases(now, settings, runtime)
+        result.append(Condition("Testbetrieb aus", "", not self.dry_run))
+        if not self._actuator.has_switch:
+            result.append(Condition("Ladeschalter gewählt", "fehlt", False))
+        return result
 
     # --- Lesen ---------------------------------------------------------------
 
@@ -272,6 +318,13 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
         if heating is not None:
             self._state.mode = Mode.WINTER if heating else Mode.SUMMER
 
+        # Nachrangiger Verbraucher (z. B. Wallbox): Seine Leistung zählt wie
+        # Überschuss, außer er hat gerade selbst Vorrang.
+        self._deduct_locked = self._is_on(CONF_DEDUCT_LOCK)
+        deduct = None if self._deduct_locked else number(CONF_DEDUCT, POWER_TO_W)
+        self._deducted = None if deduct is None else abs(deduct)
+        deducted = self._deducted or 0.0
+
         pv_power = number(CONF_PV_POWER, POWER_TO_W)
         surplus: float | None
         if data.get(CONF_CONSUMPTION):
@@ -279,14 +332,17 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
             # Fronius meldet Verbrauch je nach Entität negativ, daher der Betrag.
             consumption = number(CONF_CONSUMPTION, POWER_TO_W)
             surplus = (
-                pv_power - abs(consumption)
+                # Nie unter null: Beide Zähler melden nicht exakt gleichzeitig.
+                pv_power - max(0.0, abs(consumption) - deducted)
                 if pv_power is not None and consumption is not None
                 else None
             )
         else:
             surplus = number(CONF_SURPLUS, POWER_TO_W)
-            if surplus is not None and data.get(CONF_SURPLUS_INVERT):
-                surplus = -surplus
+            if surplus is not None:
+                surplus = (-surplus if data.get(CONF_SURPLUS_INVERT) else surplus) + (
+                    deducted
+                )
 
         return Measurements(
             temperature=number(CONF_DHW_TEMP, CELSIUS),
@@ -298,8 +354,9 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
             forecast_next_hour=number(CONF_FORECAST_NEXT_HOUR, HOUR_TO_KWH),
         )
 
-    def _feedback_active(self) -> bool:
-        entity_id = self.config_entry.data.get(CONF_DHW_ACTIVE)
+    def _is_on(self, key: str) -> bool:
+        """Ist die optionale Entität gewählt und an?"""
+        entity_id = self.config_entry.data.get(key)
         state = self.hass.states.get(entity_id) if entity_id else None
         return state is not None and state.state == STATE_ON
 
@@ -468,7 +525,10 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
             return
         try:
             if action is Action.START:
-                await self._async_begin_circulation(now)
+                if await self._async_begin_circulation(
+                    now, self.settings.circulation_runtime
+                ):
+                    self._state.circulated_on = now.date()
             else:
                 await self._async_end_circulation()
         except HomeAssistantError as err:
@@ -479,20 +539,90 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
             self._circulation_error = None
             self._circulation_retry_at = None
 
-    async def _async_begin_circulation(self, now: datetime) -> None:
+    async def _async_begin_circulation(self, now: datetime, runtime: timedelta) -> bool:
+        """Zirkulation einschalten; False, wenn das nicht möglich oder nötig ist."""
         original = self._actuator.circulation_option
         option = self._actuator.circulation_on_option
+        if (running := self._state.circulation) is not None:
+            original = running.original_option
         if original is None or option is None or original == option:
-            return  # nicht gewählt, nicht verfügbar oder ohnehin dauerhaft ein
+            return False  # nicht gewählt, nicht verfügbar oder ohnehin dauerhaft ein
         await self._actuator.async_set_circulation(option)
-        self._state.circulation = Circulation(now, original)
-        self._state.circulated_on = now.date()
+        self._state.circulation = Circulation(now, original, runtime)
+        return True
 
     async def _async_end_circulation(self) -> None:
         circulation = self._state.circulation
         if circulation is not None:
             await self._actuator.async_restore_circulation(circulation.original_option)
             self._state.circulation = None
+
+    # --- Bedienung von Hand ---------------------------------------------------
+
+    async def async_manual_start(self, target: float) -> None:
+        """Warmwasser sofort auf ein gewähltes Ziel heizen.
+
+        Sperrtag, Taktschutz und Hysterese gelten hier bewusst nicht.
+        """
+        async with self._lock:
+            self._check_manual()
+            now = dt_util.now()
+            m = self._read_measurements()
+            maximum = self._actuator.max_setpoint
+            if maximum is not None and target > maximum:
+                raise _invalid("target_too_high", maximum=f"{maximum:g}")
+            reached = target - self.settings.tolerance
+            if m.temperature is not None and m.temperature >= reached:
+                raise _invalid("already_warm", temperature=f"{m.temperature:g}")
+            running = self._state.session
+            original = running.original_setpoint if running else self._actuator.setpoint
+            if original is None:
+                raise _invalid("setpoint_unavailable")
+            await self._async_begin(
+                now, target, Reason.MANUAL, m.mode or Mode.SUMMER, original
+            )
+            self._error = self._next_attempt = None
+            await self._store.async_save(self._state.as_dict())
+        await self.async_refresh()
+
+    async def async_manual_stop(self) -> None:
+        """Laufende Bereitung beenden."""
+        async with self._lock:
+            if self._state.session is None:
+                raise _invalid("not_running")
+            await self._async_finish(dt_util.now(), Reason.MANUAL_STOP)
+            self._error = self._next_attempt = None
+            await self._store.async_save(self._state.as_dict())
+        await self.async_refresh()
+
+    async def async_manual_circulation(self, runtime: timedelta | None) -> None:
+        """Zirkulation sofort einschalten; läuft sie schon, beginnt die Zeit neu."""
+        async with self._lock:
+            self._check_manual()
+            duration = (
+                runtime
+                or self.settings.circulation_runtime
+                or DEFAULT_MANUAL_CIRCULATION
+            )
+            if not await self._async_begin_circulation(dt_util.now(), duration):
+                raise _invalid("circulation_unavailable")
+            await self._store.async_save(self._state.as_dict())
+        await self.async_refresh()
+
+    async def async_manual_circulation_stop(self) -> None:
+        """Zirkulation beenden und vorherige Betriebsart wiederherstellen."""
+        async with self._lock:
+            if self._state.circulation is None:
+                raise _invalid("circulation_not_running")
+            await self._async_end_circulation()
+            await self._store.async_save(self._state.as_dict())
+        await self.async_refresh()
+
+    def _check_manual(self) -> None:
+        if self.dry_run:
+            raise _invalid("dry_run")
+        if not self._actuator.has_switch:
+            raise _invalid("switch_missing")
 
     def _needs_resend(self, now: datetime) -> bool:
         session = self._state.session
@@ -534,6 +664,14 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
             await self._async_guard(now, self._async_finish(now, Reason.DISABLED))
         await self._async_guard(now, self._async_end_circulation())
         await self._store.async_save(self._state.as_dict())
+
+
+def _invalid(key: str, **placeholders: str) -> ServiceValidationError:
+    return ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key=key,
+        translation_placeholders=placeholders,
+    )
 
 
 def _since(since: datetime | None, now: datetime, active: bool) -> datetime | None:

@@ -9,7 +9,7 @@ from homeassistant.config_entries import (
     ConfigEntryState,
 )
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import (
@@ -19,6 +19,7 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from custom_components.warmwasser_manager.const import DEFAULT_OPTIONS, DOMAIN
+from custom_components.warmwasser_manager.coordinator import PersistentState
 from custom_components.warmwasser_manager.options_flow import SECTIONS, validate_options
 
 HEATPUMP = {
@@ -652,11 +653,171 @@ async def test_card_attributes(hass, freezer, pump) -> None:
     sunny(hass)
     await advance(hass, freezer)
     attrs = hass.states.get(STATUS).attributes
-    checks = {c["name"]: c["erfuellt"] for c in attrs["boost_bedingungen"]}
-    assert checks == {
-        "PV-Überschuss": True,
-        "PV-Erzeugung": True,
-        "Nächste Stunde": True,
-        "PV-Speicher": True,
-    }
+    plan = attrs["logikplan"]
+    boost = next(b for b in plan["zweige"] if b["name"] == "Boost")
+    checks = {c["text"]: c["erfuellt"] for c in boost["bedingungen"]}
+    assert checks["PV-Überschuss ab 1,5 kW"] is True
+    assert checks["Ab 10:00 Uhr"] is False
+    assert boost["erfuellt"] is False
+    assert all(c["erfuellt"] for c in plan["freigaben"])
     assert (attrs["minimum"], attrs["boost_ziel"]) == (43, 65)
+
+
+# --- Von Hand ------------------------------------------------------------------
+
+
+async def _call(hass, service, **data):
+    await hass.services.async_call(DOMAIN, service, data, blocking=True)
+    await hass.async_block_till_done()
+
+
+async def test_manual_start_and_stop(hass, freezer, pump) -> None:
+    freezer.move_to("2026-07-04T08:00:00+00:00")  # Samstag: Sperrtag
+    await setup(hass)
+    assert status(hass) == "Sperre Samstag"
+    await _call(hass, "start_hot_water", temperature=60)
+    assert pump == [("set", 60.0), ("turn_on", None)]
+    await advance(hass, freezer, 45)
+    assert status(hass) == "Von Hand: heizt auf 60 °C"
+    await _call(hass, "stop_hot_water")
+    assert pump[2:] == [("turn_off", None), ("set", 48.0)]
+    attrs = hass.states.get(STATUS).attributes
+    assert attrs["letzter_endgrund"] == "von_hand_beendet"
+    assert attrs["bereitung_aktiv"] is False
+    with pytest.raises(ServiceValidationError):
+        await _call(hass, "stop_hot_water")
+
+
+async def test_manual_start_takes_over_running_charge(hass, freezer, pump) -> None:
+    hass.states.async_set("switch.boiler_heatingactivated", "on")
+    _temp(hass, 42)
+    await setup(hass)
+    await _call(hass, "start_hot_water", temperature=60)
+    _temp(hass, 60)
+    await advance(hass, freezer)
+    # Die ursprüngliche Solltemperatur kommt zurück, nicht das Winterziel.
+    assert pump[-2:] == [("turn_off", None), ("set", 48.0)]
+
+
+@pytest.mark.parametrize(
+    ("options", "temperature", "key"),
+    [
+        ({"dry_run": True}, 60, "dry_run"),
+        ({}, 50, "already_warm"),
+        ({}, 66, "target_too_high"),
+    ],
+)
+async def test_manual_start_is_refused(hass, pump, options, temperature, key) -> None:
+    hass.states.async_set("number.boiler_dhw_seltempsingle", "48", {"max": 65})
+    await setup(hass, **options)
+    with pytest.raises(ServiceValidationError) as error:
+        await _call(hass, "start_hot_water", temperature=temperature)
+    assert error.value.translation_key == key
+    assert pump == []
+
+
+async def test_manual_circulation(hass, freezer, pump) -> None:
+    await _circulation_setup(hass, pump)
+    attrs = hass.states.get(STATUS).attributes
+    assert attrs["zirkulation_verfuegbar"] is True
+    await _call(hass, "start_circulation", duration=10)
+    await advance(hass, freezer, 5)
+    await _call(hass, "start_circulation", duration=10)  # Zeit beginnt neu
+    await advance(hass, freezer, 7)
+    assert ("circ", "own prog") not in pump
+    await advance(hass, freezer, 4)
+    assert pump[-1] == ("circ", "own prog")
+
+    await _call(hass, "start_circulation")
+    assert "Zirkulation bis" in status(hass)
+    await _call(hass, "stop_circulation")
+    assert pump[-1] == ("circ", "own prog")
+
+    # Von Hand zählt nicht als tägliche Spülung der Automatik.
+    pump.clear()
+    await _call(hass, "start_hot_water", temperature=60)
+    _temp(hass, 56)
+    await advance(hass, freezer)
+    assert ("circ", "on") in pump
+
+
+async def test_circulation_button_needs_entity(hass, pump) -> None:
+    await setup(hass)
+    assert hass.states.get(STATUS).attributes["zirkulation_verfuegbar"] is False
+    with pytest.raises(ServiceValidationError):
+        await _call(hass, "start_circulation")
+
+
+async def test_stored_circulation_from_older_version(hass, freezer, pump) -> None:
+    raw = {
+        "circulation": {
+            "started": "2026-07-01T05:50:00+00:00",
+            "original_option": "own prog",
+        }
+    }
+    state = PersistentState.from_dict(raw)
+    assert state.circulation.until.isoformat() == "2026-07-01T06:20:00+00:00"
+    assert PersistentState.from_dict(state.as_dict()) == state
+
+
+# --- Nachrangiger Verbraucher (Wallbox) --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("wallbox", "lock", "source", "expected"),
+    [
+        ("3000", "off", "consumption_entity", 3300),  # 4000 - (3700 - 3000)
+        ("3", "off", "consumption_entity", 3300),  # kW
+        ("3000", "on", "consumption_entity", 300),  # Auto hat Vorrang
+        ("3000", "unavailable", "consumption_entity", 3300),
+        ("unavailable", "off", "consumption_entity", 300),
+        ("5000", "off", "consumption_entity", 4000),  # Zähler nicht zeitgleich
+        ("3000", "off", "surplus_entity", 3300),  # Einspeisung 300 + 3000
+    ],
+)
+async def test_deducted_consumer(hass, pump, wallbox, lock, source, expected) -> None:
+    unit = "kW" if wallbox == "3" else "W"
+    hass.states.async_set("sensor.pv_leistung", "4000", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.verbrauch", "3700", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.netz", "-300", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.wallbox", wallbox, {"unit_of_measurement": unit})
+    hass.states.async_set("input_boolean.auto", lock)
+    data = {
+        **HEATPUMP,
+        **PV,
+        **FORECAST,
+        "deduct_entity": "sensor.wallbox",
+        "deduct_lock_entity": "input_boolean.auto",
+    }
+    if source == "consumption_entity":
+        data["consumption_entity"] = "sensor.verbrauch"
+    entry = MockConfigEntry(domain=DOMAIN, data=data, options={"dry_run": False})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    attrs = hass.states.get(STATUS).attributes
+    assert attrs["pv_ueberschuss_w"] == expected
+    assert attrs["abzug_gesperrt"] is (lock == "on")
+
+
+async def test_lock_changes_deduction(hass, pump) -> None:
+    hass.states.async_set("sensor.wallbox", "3000", {"unit_of_measurement": "W"})
+    hass.states.async_set("input_boolean.auto", "off")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            **HEATPUMP,
+            **PV,
+            **FORECAST,
+            "deduct_entity": "sensor.wallbox",
+            "deduct_lock_entity": "input_boolean.auto",
+        },
+        options={"dry_run": False},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    hass.states.async_set("input_boolean.auto", "on")
+    await hass.async_block_till_done()
+    await entry.runtime_data.async_refresh()
+    assert hass.states.get(STATUS).attributes["abzug_gesperrt"] is True

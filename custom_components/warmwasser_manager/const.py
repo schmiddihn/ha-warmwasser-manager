@@ -16,6 +16,8 @@ CONF_CHARGE_DURATION: Final = "charge_duration_entity"
 CONF_CIRCULATION: Final = "circulation_entity"
 CONF_HEATING: Final = "heating_entity"
 CONF_CONSUMPTION: Final = "consumption_entity"
+CONF_DEDUCT: Final = "deduct_entity"
+CONF_DEDUCT_LOCK: Final = "deduct_lock_entity"
 CONF_SURPLUS: Final = "surplus_entity"
 CONF_SURPLUS_INVERT: Final = "surplus_invert"
 CONF_PV_POWER: Final = "pv_power_entity"
@@ -133,5 +135,12 @@ RESEND_INTERVAL: Final = timedelta(minutes=10)
 RELEASE_DELAY: Final = timedelta(minutes=2)
 # Pause nach einem fehlgeschlagenen Service-Aufruf.
 ERROR_BACKOFF: Final = timedelta(minutes=5)
+
+# Laufzeit der Zirkulation von Hand, wenn die Automatik abgeschaltet ist (0 min)
+DEFAULT_MANUAL_CIRCULATION: Final = timedelta(minutes=30)
+
+# Von Hand wählbare Solltemperatur (°C)
+MANUAL_TEMP_MIN: Final = 40
+MANUAL_TEMP_MAX: Final = 70
 
 STORAGE_VERSION: Final = 1

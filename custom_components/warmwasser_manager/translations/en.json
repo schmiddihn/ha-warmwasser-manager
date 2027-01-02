@@ -31,12 +31,16 @@
           "surplus_invert": "Invert sign of grid export",
           "pv_power_entity": "Current PV production",
           "battery_soc_entity": "Battery state of charge",
-          "consumption_entity": "House consumption (recommended)"
+          "consumption_entity": "House consumption (recommended)",
+          "deduct_entity": "Lower-priority load, e.g. wallbox (optional)",
+          "deduct_lock_entity": "Block subtraction, e.g. car has priority (optional)"
         },
         "data_description": {
           "surplus_invert": "Enable if export is reported as a negative value.",
           "consumption_entity": "Surplus = PV production − house consumption, so it includes power currently charging the battery. Choose consumption without battery charging; the sign does not matter.",
-          "surplus_entity": "Only used if no house consumption is selected."
+          "surplus_entity": "Only used if no house consumption is selected.",
+          "deduct_entity": "Current power. Subtracted from house consumption so it does not reduce the surplus for hot water. Only select it if house consumption includes it.",
+          "deduct_lock_entity": "Nothing is subtracted while this entity is on."
         }
       },
       "forecast": {
@@ -202,6 +206,65 @@
       "last_start": {
         "name": "Last start"
       }
+    }
+  },
+  "services": {
+    "start_hot_water": {
+      "name": "Start hot water",
+      "description": "Heats the hot water to the selected temperature right away, even on lock days and during cooldown.",
+      "fields": {
+        "temperature": {
+          "name": "Target temperature",
+          "description": "Heat up to this temperature."
+        }
+      }
+    },
+    "stop_hot_water": {
+      "name": "Stop hot water",
+      "description": "Stops the running hot water charge."
+    },
+    "start_circulation": {
+      "name": "Start circulation",
+      "description": "Turns on circulation and restores the previous mode afterwards.",
+      "fields": {
+        "duration": {
+          "name": "Duration",
+          "description": "Uses the runtime from the options if empty."
+        }
+      }
+    },
+    "stop_circulation": {
+      "name": "Stop circulation",
+      "description": "Restores the previous circulation mode right away."
+    }
+  },
+  "exceptions": {
+    "target_too_high": {
+      "message": "The heat pump accepts at most {maximum} °C."
+    },
+    "already_warm": {
+      "message": "The tank is already at {temperature} °C."
+    },
+    "setpoint_unavailable": {
+      "message": "The setpoint entity is unavailable."
+    },
+    "not_running": {
+      "message": "The manager is not heating hot water."
+    },
+    "circulation_unavailable": {
+      "message": "Circulation is not set up, unavailable or already running continuously."
+    },
+    "circulation_not_running": {
+      "message": "The manager did not turn on circulation."
+    },
+    "dry_run": {
+      "message": "Dry run is active. Turn it off in the options."
+    },
+    "switch_missing": {
+      "message": "The charge switch is missing. Add it via reconfigure."
+    },
+    "not_loaded": {
+      "message": "The hot water manager is not loaded."
     }
   }
 }

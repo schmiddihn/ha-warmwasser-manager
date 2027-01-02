@@ -1,0 +1,16 @@
+{
+  "services": {
+    "start_hot_water": {
+      "service": "mdi:water-boiler"
+    },
+    "stop_hot_water": {
+      "service": "mdi:water-boiler-off"
+    },
+    "start_circulation": {
+      "service": "mdi:pump"
+    },
+    "stop_circulation": {
+      "service": "mdi:pump-off"
+    }
+  }
+}

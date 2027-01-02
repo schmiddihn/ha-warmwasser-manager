@@ -23,6 +23,8 @@ from .const import (
     CONF_CHARGE_DURATION,
     CONF_CIRCULATION,
     CONF_CONSUMPTION,
+    CONF_DEDUCT,
+    CONF_DEDUCT_LOCK,
     CONF_DHW_ACTIVE,
     CONF_DHW_CHARGE,
     CONF_DHW_SETPOINT,
@@ -51,6 +53,7 @@ from .values import (
 NUMERIC_ENTITIES: dict[str, dict[str | None, float]] = {
     CONF_DHW_TEMP: CELSIUS,
     CONF_CONSUMPTION: POWER_TO_W,
+    CONF_DEDUCT: POWER_TO_W,
     CONF_SURPLUS: POWER_TO_W,
     CONF_PV_POWER: POWER_TO_W,
     CONF_BATTERY_SOC: PERCENT,
@@ -86,6 +89,10 @@ PV_SCHEMA = vol.Schema(
         vol.Optional(CONF_SURPLUS): _entity("sensor", "input_number"),
         vol.Required(CONF_SURPLUS_INVERT, default=False): selector.BooleanSelector(),
         vol.Required(CONF_BATTERY_SOC): _entity("sensor", "input_number"),
+        vol.Optional(CONF_DEDUCT): _entity("sensor", "input_number"),
+        vol.Optional(CONF_DEDUCT_LOCK): _entity(
+            "binary_sensor", "input_boolean", "switch"
+        ),
     }
 )
 FORECAST_SCHEMA = vol.Schema(

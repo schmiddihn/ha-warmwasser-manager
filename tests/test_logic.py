@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import datetime, timedelta
+import random
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -15,7 +16,9 @@ from custom_components.warmwasser_manager.logic import (
     Session,
     Settings,
     boost_ok,
+    branches,
     decide,
+    releases,
     surplus_ok,
 )
 
@@ -26,6 +29,8 @@ SUMMER = Measurements(
     battery_soc=30, forecast_today=30, forecast_next_hour=1,
 )  # fmt: skip
 WINTER = replace(SUMMER, mode=Mode.WINTER)
+# „Stabil“ setzt voraus, dass die Messwerte den Überschuss auch hergeben.
+SUN = {"surplus": 3000, "pv_power": 4000, "forecast_next_hour": 3, "battery_soc": 45}
 
 
 def at(clock: str, day: int = 1) -> datetime:
@@ -83,7 +88,9 @@ def session(start: datetime, target=55.0, mode=Mode.SUMMER, reason=Reason.FALLBA
     ],
 )  # fmt: skip
 def test_summer(clock, changes, runtime, expected) -> None:
-    result = decide(at(clock), replace(SUMMER, **changes), S, Runtime(**runtime))
+    sun = SUN if {"boost_stable", "surplus_stable"} & runtime.keys() else {}
+    m = replace(SUMMER, **{**sun, **changes})
+    result = decide(at(clock), m, S, Runtime(**runtime))
     target, reason = expected
     assert result.reason is reason
     assert result.action is (Action.START if target else Action.NONE)
@@ -107,7 +114,8 @@ def test_lock_day_blocks_everything() -> None:
 
 def test_texts() -> None:
     assert decide(at("08:00"), SUMMER, S, Runtime()).text == "Wartet auf 10:00"
-    boost = decide(at("10:00"), SUMMER, S, Runtime(boost_stable=True))
+    sunny = replace(SUMMER, **SUN)
+    boost = decide(at("10:00"), sunny, S, Runtime(boost_stable=True))
     assert boost.text == "Boost 65 °C"
 
 
@@ -220,4 +228,60 @@ def test_preheat_may_finish_on_lock_day() -> None:
     rt.session.mode = Mode.WINTER
     assert decide(at("01:00", day=4), m, S, rt).action is Action.NONE
     done = decide(at("01:10", day=4), replace(m, temperature=54.5), S, rt)
+    assert done.reason is Reason.TARGET_REACHED
+
+
+# --- Logikplan -----------------------------------------------------------------
+
+
+def test_plan_matches_decision() -> None:
+    """Gestartet wird genau dann, wenn ein Zweig und alle Freigaben erfüllt sind."""
+    rnd = random.Random(7)
+    starts = 0
+    for _ in range(20000):
+        now = at(f"{rnd.randint(0, 23)}:{rnd.choice([0, 30])}", rnd.randint(1, 7))
+        m = Measurements(
+            temperature=rnd.choice([None, 40, 46, 55, 62]),
+            mode=rnd.choice([Mode.SUMMER, Mode.WINTER]),
+            surplus=rnd.choice([None, 0, 3000]),
+            pv_power=rnd.choice([0, 4000]),
+            battery_soc=rnd.choice([None, 20, 45, 90]),
+            forecast_today=rnd.choice([None, 5, 30]),
+            forecast_next_hour=rnd.choice([None, 0, 3]),
+        )
+        rt = Runtime(
+            last_end=rnd.choice([None, now - timedelta(minutes=10)]),
+            prepared_today=rnd.random() < 0.5,
+            surplus_stable=True,
+            boost_stable=True,
+        )
+        first = next((b for b in branches(now, m, S, rt) if b.ok), None)
+        expected = first is not None and all(c.ok for c in releases(now, S, rt))
+        result = decide(now, m, S, rt)
+        assert (result.action is Action.START) is expected
+        if expected:
+            starts += 1
+            assert (result.reason, result.target) == (first.reason, first.target)
+    assert starts > 1000
+
+
+def test_plan_explains_missing_condition() -> None:
+    m = replace(SUMMER, **{**SUN, "battery_soc": 34})
+    boost = next(b for b in branches(at("10:30"), m, S, Runtime()) if b.name == "Boost")
+    missing = [(c.text, c.value) for c in boost.conditions if not c.ok]
+    assert missing == [("PV-Speicher ab 40 %", "34 %"), ("Stabil seit 5 min", "")]
+
+
+# --- Von Hand ------------------------------------------------------------------
+
+
+def test_manual_session_ignores_lock_day_mode_and_boost() -> None:
+    start = at("10:00", day=4)  # Samstag
+    running = session(start, target=58, reason=Reason.MANUAL)
+    rt = Runtime(session=running, boost_stable=True)
+    for m in (replace(SUMMER, **SUN), replace(WINTER, **SUN)):
+        result = decide(at("11:00", day=4), m, S, rt)
+        assert (result.action, result.target) == (Action.NONE, 58)
+        assert result.text == "Von Hand: heizt auf 58 °C"
+    done = decide(at("11:00", day=4), replace(SUMMER, temperature=57.5), S, rt)
     assert done.reason is Reason.TARGET_REACHED

@@ -31,12 +31,16 @@
           "surplus_invert": "Vorzeichen der Einspeisung umkehren",
           "pv_power_entity": "Aktuelle PV-Erzeugung",
           "battery_soc_entity": "Ladezustand PV-Speicher",
-          "consumption_entity": "Hausverbrauch (empfohlen)"
+          "consumption_entity": "Hausverbrauch (empfohlen)",
+          "deduct_entity": "Nachrangiger Verbraucher, z. B. Wallbox (optional)",
+          "deduct_lock_entity": "Abzug sperren, z. B. Auto hat Vorrang (optional)"
         },
         "data_description": {
           "surplus_invert": "Einschalten, wenn Einspeisung als negativer Wert gemeldet wird.",
           "consumption_entity": "Überschuss = PV-Erzeugung − Hausverbrauch. Enthält so auch die Leistung, die gerade in den PV-Speicher fließt. Verbrauch ohne Batterieladung wählen; das Vorzeichen ist egal.",
-          "surplus_entity": "Nur verwendet, wenn kein Hausverbrauch gewählt ist."
+          "surplus_entity": "Nur verwendet, wenn kein Hausverbrauch gewählt ist.",
+          "deduct_entity": "Aktuelle Leistung. Wird vom Hausverbrauch abgezogen, damit sie den Überschuss fürs Warmwasser nicht verkleinert. Nur wählen, wenn sie im Hausverbrauch enthalten ist.",
+          "deduct_lock_entity": "Solange diese Entität an ist, wird nichts abgezogen."
         }
       },
       "forecast": {
@@ -202,6 +206,65 @@
       "last_start": {
         "name": "Letzter Start"
       }
+    }
+  },
+  "services": {
+    "start_hot_water": {
+      "name": "Warmwasser starten",
+      "description": "Heizt das Warmwasser sofort auf die gewählte Temperatur, auch am Sperrtag und während des Taktschutzes.",
+      "fields": {
+        "temperature": {
+          "name": "Solltemperatur",
+          "description": "Bis zu dieser Temperatur wird geheizt."
+        }
+      }
+    },
+    "stop_hot_water": {
+      "name": "Warmwasser beenden",
+      "description": "Beendet die laufende Warmwasserbereitung."
+    },
+    "start_circulation": {
+      "name": "Zirkulation starten",
+      "description": "Schaltet die Zirkulation ein und stellt danach die vorherige Betriebsart wieder her.",
+      "fields": {
+        "duration": {
+          "name": "Dauer",
+          "description": "Ohne Angabe gilt die Laufzeit aus den Optionen."
+        }
+      }
+    },
+    "stop_circulation": {
+      "name": "Zirkulation beenden",
+      "description": "Stellt die vorherige Betriebsart der Zirkulation sofort wieder her."
+    }
+  },
+  "exceptions": {
+    "target_too_high": {
+      "message": "Die Wärmepumpe nimmt höchstens {maximum} °C an."
+    },
+    "already_warm": {
+      "message": "Der Speicher hat schon {temperature} °C."
+    },
+    "setpoint_unavailable": {
+      "message": "Die Solltemperatur-Entität ist nicht verfügbar."
+    },
+    "not_running": {
+      "message": "Es läuft keine Warmwasserbereitung des Managers."
+    },
+    "circulation_unavailable": {
+      "message": "Die Zirkulation ist nicht eingerichtet, nicht verfügbar oder läuft schon dauerhaft."
+    },
+    "circulation_not_running": {
+      "message": "Die Zirkulation wurde nicht vom Manager eingeschaltet."
+    },
+    "dry_run": {
+      "message": "Der Testbetrieb ist an. Schalte ihn in den Optionen aus."
+    },
+    "switch_missing": {
+      "message": "Der Ladeschalter fehlt. Trage ihn unter „Neu konfigurieren“ ein."
+    },
+    "not_loaded": {
+      "message": "Der Warmwasser-Manager ist nicht geladen."
     }
   }
 }

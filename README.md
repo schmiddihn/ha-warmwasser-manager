@@ -34,6 +34,8 @@ Die EMS-ESP-Namen sind die Standardnamen; sie können bei dir abweichen.
 | Schalter Warmwasser-Ladung | `switch.thermostat_dhw_charge` |
 | Rückmeldung Bereitung aktiv | `binary_sensor.boiler_tapwateractive` |
 | Ladedauer der Wärmepumpe | `number.thermostat_dhw_chargeduration` |
+| Nachrangiger Verbraucher | optional: aktuelle Leistung der Wallbox, wenn sie im Hausverbrauch enthalten ist |
+| Abzug sperren | optional: Schalter oder Binärsensor, z. B. ein Helfer „Auto hat Vorrang“ |
 | Zirkulation Betriebsart | `select.thermostat_dhw_circmode` |
 | Status Heizung | Entität, die du beim Start/Stopp der Heizperiode umschaltest, z. B. `switch.boiler_heatingactivated` oder `select.thermostat_hc1_mode` |
 | PV-Erzeugung | aktuelle PV-Leistung des Wechselrichters in W oder kW |
@@ -91,9 +93,31 @@ Die Karte wird mit der Integration geladen, eine Ressource muss nicht eingetrage
 type: custom:warmwasser-manager-card
 entity: sensor.warmwasser_manager_status
 title: Warmwasser        # optional
-show_conditions: true    # Boost-Bedingungen (nur im Sommerbetrieb)
-show_values: true        # PV-Werte, wenn die Boost-Bedingungen nicht angezeigt werden
+show_controls: true      # Regler und Knöpfe
+show_logic: true         # Logikplan
+show_values: true        # PV-Werte
 ```
+
+Die Karte zeigt Temperatur und Status, die Bedienung von Hand und den Logikplan. Jeder Zweig verknüpft seine Bedingungen mit UND (&), die Zweige sind mit ODER (≥1) verknüpft, danach folgen die Freigaben. Erfüllte Leitungen sind grün. Der Plan zeigt genau die Zweige, nach denen die Steuerung entscheidet. Sind mehrere erfüllt, gilt der oberste. Eine laufende Bereitung läuft bis zum Ziel weiter, auch wenn Bedingungen wegfallen.
+
+## Bedienung von Hand
+
+Über die Karte oder als Aktion in eigenen Automationen:
+
+| Aktion | Wirkung |
+|---|---|
+| `warmwasser_manager.start_hot_water` | heizt sofort auf `temperature` (40 bis 70 °C) |
+| `warmwasser_manager.stop_hot_water` | beendet die laufende Bereitung |
+| `warmwasser_manager.start_circulation` | schaltet die Zirkulation ein, optional mit `duration` in Minuten |
+| `warmwasser_manager.stop_circulation` | stellt die vorherige Betriebsart wieder her |
+
+Der Handstart gilt auch am Sperrtag und während des Taktschutzes. Im Testbetrieb ist er gesperrt.
+
+## Wallbox nachrangig behandeln
+
+Ist ein nachrangiger Verbraucher gewählt, wird seine Leistung vom Hausverbrauch abgezogen: Überschuss = Erzeugung − (Hausverbrauch − Wallbox). Warmwasser startet dann auch, während das Auto lädt. Die Wallbox wird dabei nicht gedrosselt. Regelt sie sich nicht selbst nach dem Überschuss, kommt der fehlende Strom aus Speicher oder Netz.
+
+Ist „Abzug sperren“ an, zählt die Wallbox normal als Verbrauch und das Auto hat Vorrang. Notwendiges Heizen (unter Minimum, Fallback, Vorheizen) läuft trotzdem, eine laufende Bereitung wird nicht abgebrochen.
 
 ## Zirkulation
 

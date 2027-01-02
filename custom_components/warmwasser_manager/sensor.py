@@ -20,6 +20,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import CoordinatorData, WarmwasserConfigEntry, WarmwasserCoordinator
+from .logic import Condition
 
 PARALLEL_UPDATES = 0
 
@@ -30,6 +31,10 @@ class WarmwasserSensorDescription(SensorEntityDescription):
 
     value_fn: Callable[[CoordinatorData], str | float | datetime | None]
     attributes_fn: Callable[[CoordinatorData], dict[str, Any]] | None = None
+
+
+def _conditions(conditions: list[Condition]) -> list[dict[str, Any]]:
+    return [{"text": c.text, "wert": c.value, "erfuellt": c.ok} for c in conditions]
 
 
 def _status_attributes(data: CoordinatorData) -> dict[str, Any]:
@@ -54,16 +59,22 @@ def _status_attributes(data: CoordinatorData) -> dict[str, Any]:
         "pv_speicher_soc": m.battery_soc,
         "prognose_heute_kwh": m.forecast_today,
         "prognose_naechste_stunde_kwh": m.forecast_next_hour,
-        "boost_bedingungen": [
-            {
-                "name": check.name,
-                "wert": check.value,
-                "schwelle": check.threshold,
-                "einheit": check.unit,
-                "erfuellt": check.ok,
-            }
-            for check in data.boost_checks
-        ],
+        "abzug_w": data.deducted,
+        "abzug_gesperrt": data.deduct_locked,
+        "zirkulation_verfuegbar": data.has_circulation,
+        "handziel": data.manual_target,
+        "logikplan": {
+            "zweige": [
+                {
+                    "name": branch.name,
+                    "ziel": branch.target,
+                    "erfuellt": branch.ok,
+                    "bedingungen": _conditions(branch.conditions),
+                }
+                for branch in data.branches
+            ],
+            "freigaben": _conditions(data.releases),
+        },
     }
 
 
@@ -116,7 +127,10 @@ class WarmwasserSensor(CoordinatorEntity[WarmwasserCoordinator], SensorEntity):
             "pv_speicher_soc",
             "prognose_heute_kwh",
             "prognose_naechste_stunde_kwh",
-            "boost_bedingungen",
+            "logikplan",
+            "abzug_w",
+            "handziel",
+            "zirkulation_verfuegbar",
             "boost_ziel",
             "minimum",
         }
