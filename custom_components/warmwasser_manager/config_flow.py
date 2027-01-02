@@ -69,7 +69,7 @@ HEATPUMP_SCHEMA = vol.Schema(
         vol.Required(CONF_DHW_SETPOINT): _entity(
             "number", "input_number", "water_heater"
         ),
-        vol.Optional(CONF_DHW_CHARGE): _entity("switch", "input_boolean"),
+        vol.Required(CONF_DHW_CHARGE): _entity("switch", "input_boolean"),
         vol.Optional(CONF_CHARGE_DURATION): _entity("number", "input_number"),
         vol.Optional(CONF_CIRCULATION): _entity("select", "input_select"),
         vol.Optional(CONF_DHW_ACTIVE): _entity("binary_sensor", "input_boolean"),

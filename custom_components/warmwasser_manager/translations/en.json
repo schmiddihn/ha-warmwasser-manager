@@ -7,7 +7,7 @@
         "data": {
           "dhw_temp_entity": "DHW temperature",
           "dhw_setpoint_entity": "DHW setpoint",
-          "dhw_charge_entity": "DHW charge switch (optional)",
+          "dhw_charge_entity": "DHW charge switch",
           "dhw_active_entity": "DHW active feedback (optional)",
           "heating_entity": "Heating status (heating season)",
           "charge_duration_entity": "Heat pump charge duration (optional)",
@@ -16,7 +16,7 @@
         "data_description": {
           "dhw_temp_entity": "EMS-ESP: sensor.boiler_dhw_curtemp",
           "dhw_setpoint_entity": "EMS-ESP: number.boiler_dhw_seltempsingle (Einmalladung / single charge)",
-          "dhw_charge_entity": "EMS-ESP: switch.thermostat_dhw_charge",
+          "dhw_charge_entity": "Starts the charge. EMS-ESP: switch.thermostat_dhw_charge",
           "dhw_active_entity": "EMS-ESP: binary_sensor.boiler_tapwateractive",
           "heating_entity": "EMS-ESP: switch.boiler_heatingactivated, select.thermostat_hc1_mode / sensor.thermostat_hc1_summermode",
           "charge_duration_entity": "Set to the maximum runtime on start. EMS-ESP: number.thermostat_dhw_chargeduration",

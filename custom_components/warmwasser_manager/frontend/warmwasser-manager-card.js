@@ -170,7 +170,7 @@ const createCard = () => class WarmwasserManagerCard extends HTMLElement {
 
     const head = el("div", "head", el("div", "title", this._config.title || "Warmwasser"));
     if (a.testbetrieb) {
-      head.append(el("span", "chip test", icon("mdi:test-tube"), "Testbetrieb"));
+      head.append(el("span", "chip test", icon("mdi:test-tube"), "Testbetrieb: schaltet nichts"));
     }
     if (a.betriebsmodus) {
       head.append(

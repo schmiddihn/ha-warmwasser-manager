@@ -47,7 +47,7 @@ Die EMS-ESP-Namen sind die Standardnamen; sie können bei dir abweichen.
 
 `binary_sensor.boiler_heatingactive` eignet sich nicht als Heizungsstatus: Er folgt dem Verdichter und würde ständig zwischen Winter und Sommer wechseln.
 
-Ohne Ladeschalter funktioniert die Steuerung auch, dann nur über die Solltemperatur. In diesem Fall die normale Warmwasser-Solltemperatur wählen, nicht die der Einmalladung.
+Der Ladeschalter ist Pflicht: Die Solltemperatur der Einmalladung allein startet nichts.
 
 ## An der Wärmepumpe einstellen
 

@@ -36,7 +36,7 @@ class DhwActuator:
 
     @property
     def has_switch(self) -> bool:
-        """Wird die Bereitung über einen Schalter ausgelöst?"""
+        """Ladeschalter gewählt? Fehlt nur in Einträgen aus Versionen vor 1.4.2."""
         return self._charge_entity is not None
 
     @property

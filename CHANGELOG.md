@@ -1,5 +1,10 @@
 # Änderungen
 
+## 1.4.2
+- Ladeschalter ist jetzt ein Pflichtfeld. Fehlt er in einer bestehenden Einrichtung, zeigt der Status das an, statt einen Start vorzutäuschen
+- Eine nie bestätigte Bereitung zählt nicht mehr als „heute aufbereitet“
+- Die Karte zeigt im Testbetrieb deutlich, dass nichts geschaltet wird
+
 ## 1.4.1
 - Kategorien für den Marketplace, Anleitung auf den Marketplace umgestellt
 - Mit Home Assistant 2026.12 geprüft

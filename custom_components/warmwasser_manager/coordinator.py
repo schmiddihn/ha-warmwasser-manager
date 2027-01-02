@@ -364,6 +364,11 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
         self, now: datetime, decision: Decision, m: Measurements
     ) -> str:
         """Entscheidung ausführen und Statustext zurückgeben."""
+        if not self._actuator.has_switch:
+            # Ohne Schalter startet die Wärmepumpe nicht: nichts vortäuschen.
+            if self._state.session is not None:
+                await self._async_guard(now, self._async_finish(now, Reason.DISABLED))
+            return "Ladeschalter fehlt – bitte „Neu konfigurieren“"
         if self.dry_run:
             if self._state.session is not None:
                 # Testbetrieb wurde während einer Bereitung eingeschaltet.
@@ -397,7 +402,7 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
         if not ok:
             return f"Fehler beim Schalten – neuer Versuch {self._retry_local(now)}"
         session = self._state.session
-        if session is not None and self._actuator.has_switch and not session.confirmed:
+        if session is not None and not session.confirmed:
             return f"{decision.text} – wartet auf Bestätigung"
         return decision.text
 
@@ -432,9 +437,9 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
             session.original_setpoint,
             already_off=session.end_reason is Reason.RELEASED,
         )
-        if (
-            session.end_reason is Reason.TARGET_REACHED
-            or now - session.started >= self.settings.min_runtime
+        # Eine nie bestätigte Bereitung hat nicht stattgefunden.
+        if session.end_reason is Reason.TARGET_REACHED or (
+            session.confirmed and now - session.started >= self.settings.min_runtime
         ):
             self._state.prepared_on = dt_util.as_local(session.started).date()
         if session.end_reason is Reason.MAX_RUNTIME:
@@ -493,7 +498,6 @@ class WarmwasserCoordinator(DataUpdateCoordinator[CoordinatorData]):
         session = self._state.session
         return (
             session is not None
-            and self._actuator.has_switch
             and not session.confirmed
             and now - session.last_command >= RESEND_INTERVAL
         )

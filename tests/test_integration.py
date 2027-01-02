@@ -163,12 +163,12 @@ async def test_reconfigure_can_remove_optional_entity(hass, pump) -> None:
     entry = await setup(hass)
     flow = hass.config_entries.flow
     result = await entry.start_reconfigure_flow(hass)
-    data = {k: v for k, v in HEATPUMP.items() if k != "dhw_charge_entity"}
+    data = {k: v for k, v in HEATPUMP.items() if k != "dhw_active_entity"}
     result = await flow.async_configure(result["flow_id"], data)
     result = await flow.async_configure(result["flow_id"], PV)
     result = await flow.async_configure(result["flow_id"], FORECAST)
     assert result["reason"] == "reconfigure_successful"
-    assert "dhw_charge_entity" not in entry.data
+    assert "dhw_active_entity" not in entry.data
     await hass.async_block_till_done()
 
 
@@ -351,24 +351,48 @@ async def test_service_error_backs_off_and_retries(hass, freezer, pump) -> None:
     assert hass.states.get(STATUS).attributes["letzter_fehler"] is None
 
 
-async def test_setpoint_only_and_maximum(hass, freezer, pump) -> None:
+async def test_target_is_limited_to_entity_maximum(hass, freezer, pump) -> None:
     hass.states.async_set("number.boiler_dhw_seltempsingle", "48", {"max": 60})
     hass.states.async_set("sensor.batterie_soc", "80", {"unit_of_measurement": "%"})
+    freezer.move_to("2026-07-01T07:00:00+00:00")  # 09:00
+    await setup(hass)
+    await advance(hass, freezer)
+    assert pump == [("set", 60.0), ("turn_on", None)]
+    assert status(hass) == "Heizt auf 60 °C (PV-Speicher freiziehen)"
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+async def test_missing_switch_is_reported(hass, freezer, pump, dry_run) -> None:
+    hass.states.async_set("switch.boiler_heatingactivated", "on")
+    hass.states.async_set(
+        "sensor.boiler_dhw_curtemp", "42", {"unit_of_measurement": "°C"}
+    )
+    data = {**HEATPUMP, **PV, **FORECAST}
     entry = MockConfigEntry(
         domain=DOMAIN,
-        data={
-            k: v
-            for k, v in {**HEATPUMP, **PV, **FORECAST}.items()
-            if k != "dhw_charge_entity"
-        },
-        options={"dry_run": False},
+        data={k: v for k, v in data.items() if k != "dhw_charge_entity"},
+        options={"dry_run": dry_run},
     )
     entry.add_to_hass(hass)
-    freezer.move_to("2026-07-01T07:00:00+00:00")  # 09:00
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    assert pump == [("set", 60.0)]
-    assert status(hass) == "Heizt auf 60 °C (PV-Speicher freiziehen)"
+    await advance(hass, freezer)
+    assert pump == []
+    assert status(hass).startswith("Ladeschalter fehlt")
+
+
+async def test_unconfirmed_charge_does_not_count_as_done(hass, freezer) -> None:
+    async_mock_service(hass, "number", "set_value")
+    async_mock_service(hass, "switch", "turn_on")
+    async_mock_service(hass, "switch", "turn_off")
+    hass.states.async_set("switch.boiler_heatingactivated", "on")
+    hass.states.async_set(
+        "sensor.boiler_dhw_curtemp", "42", {"unit_of_measurement": "°C"}
+    )
+    await setup(hass, max_runtime=40)
+    await advance(hass, freezer, 41)
+    attrs = hass.states.get(STATUS).attributes
+    assert attrs["letzter_endgrund"] == "maximale_laufzeit"
+    assert attrs["heute_aufbereitet"] is False
 
 
 @pytest.mark.parametrize("how", ["disable", "remove"])
